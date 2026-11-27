@@ -1352,6 +1352,9 @@ export function installFabGridFilterUi(FabGrid, context) {
     var color;
     var value;
     if (!input || event.isComposing === true) {
+      if (input) {
+        this.updateHeaderSearchClearButton(input);
+      }
       return;
     }
     colIndex = toNumber(input.getAttribute('data-col'), -1);
@@ -1374,6 +1377,7 @@ export function installFabGridFilterUi(FabGrid, context) {
         input.setSelectionRange(formatted.length, formatted.length);
       }
     }
+    this.updateHeaderSearchClearButton(input);
     if (this.dateboxTarget && this.dateboxTarget.type === 'search' && this.dateboxTarget.input === input) {
       this.syncDateboxPanelToTarget(this.dateboxTarget);
       if (this.isDateboxPanelOpen()) {
@@ -1434,6 +1438,26 @@ export function installFabGridFilterUi(FabGrid, context) {
     event.preventDefault();
     event.stopPropagation();
     icons = getColumnSearchIconConfigs(column);
+    //2026.10.22 by codex, clear through the single-column filter pipeline and cancel pending searches.
+    if (button.classList.contains('fg-header-search-clear')) {
+      input = this.header.querySelector('.fg-header-search-input[data-col="' + colIndex + '"]');
+      if (this.dateboxTarget && this.dateboxTarget.input === input) {
+        this.hideDateboxPanel();
+      }
+      if (this.comboboxTarget && this.comboboxTarget.input === input) {
+        this.hideComboboxPanel();
+      }
+      if (this.colorTarget && this.colorTarget.input === input) {
+        this.hideColorPanel();
+      }
+      if (input) {
+        input.value = '';
+        this.updateHeaderSearchClearButton(input);
+      }
+      this.setColumnSearch(column, '');
+      this.focusHeaderSearchInput(colIndex, 0, 0);
+      return;
+    }
     iconIndex = toNumber(button.getAttribute('data-icon-index'), -1);
     iconConfig = icons[iconIndex];
     handler = iconConfig && iconConfig.onClick;

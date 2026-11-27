@@ -704,6 +704,7 @@ test('Demo indexes expose source-mode and build-mode pages separately', function
       'fabui.Tabs',
       'fabui.Form',
       'fabui.EditBox',
+      'ComboGrid',
       'fabui.FileBox',
       'fabui.Button',
       'fabui.SplitButton',

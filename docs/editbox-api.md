@@ -311,3 +311,47 @@ API 命名以 EasyUI TextBox 的共用 value、state、event methods 為基準�
 
 - [Source-mode 開發版](../demo/dev-editbox.html)
 - [Build-mode 正式版](../demo/editbox.html)
+
+
+## ComboGrid (core and Lite)
+
+Use `new fabui.EditBox(element, { type: 'combogrid', data, columns, valueField, textField })`.
+`columns` accepts FabGrid column definitions, including `binding`, `header`, `width`,
+`align`, and `dataType`. The popup is a real virtualized FabGrid with headers and
+the same frame, header and cell borders as a regular FabGrid, driven by the active
+external FabUI Theme CSS. The popup adds no solid separator overrides or second frame.
+
+The selected `valueField` is returned as a string by `getValue()` and stored in the
+original form input; `getText()` returns the selected record's `textField`.
+`getValues()` contains at most one value. `setValue()`, `setValues()`, `setText()`,
+`getData()`, `loadData()`, `select()`, `unselect()`, `clear()`, `reset()`, `on()`/`off()`,
+`showPanel()`/`hidePanel()`, and `destroy()`/`dispose()` follow the existing ComboBox
+facade. `setText()` resolves an exact display label; an unknown label clears the
+selection. Unknown keys passed to `setValue()` are rejected, leaving blank.
+
+Defaults: `editable: false`, `clearButton: true`, `panelWidth: 520`,
+`panelHeight: 300`, `fitContent: false`. The dropdown arrow is the rightmost button;
+the optional clear button is immediately to its left. The popup supports the
+existing panel width/height, min/max width/height, alignment, and external themes.
+`multiple`, `multiline`, and `selectOnNavigation` remain false; `limitToList` remains
+true. `onChange(newValue, oldValue)`, `onSelect(record)`, `onShowPanel()`, and
+`onHidePanel()` retain the ComboBox callback conventions.
+
+Up/Down preview enabled rows without wrapping. Alt+Down/F4 opens the popup;
+Home/End preview the first/last enabled row; Enter confirms. Escape or an outside
+pointer closes without committing a preview. Tab closes and retains native focus
+navigation. Delete/Backspace, the clear icon, and `clear()` produce `''` for both
+value and text. Dropdown keyboard events do not bubble to background forms.
+
+Lite exposes `fabui.EditBox.editorTypes` as `['text', 'combo', 'combogrid']`; it does
+not publish separate `fabui.ComboBox` or `fabui.ComboGrid` constructors. The full
+source entry keeps the other existing EditBox types. Existing Grid combo cell
+editors and Search Row retain their original `combo` type and ComboPopup. Grid now
+also supports the formal `editor.type: 'combogrid'` cell editor through the same
+ComboGridPopup; see [Grid API](./fabgrid-api.md#combogrid-cell-editor). The Grid
+overlay-icon padding is scoped to actual `.fg-editor` inputs, preserving the
+standalone 100px input width without reserving addon space twice.
+
+Source demo: [ComboGrid](../demo/dev-combogrid.html). Browser regression checks:
+start `npm run serve`, then run `node build/smoke-combogrid.cjs` (source, Lite and
+minified Lite, including all 17 theme separators; does not rebuild bundles).

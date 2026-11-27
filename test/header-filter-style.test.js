@@ -14,7 +14,7 @@ test('narrow headers reduce their outer padding to two pixels', function() {
   assert.ok(filterableRule);
   assert.match(compactRule[0], /padding-right:\s*2px/);
   assert.match(compactRule[0], /padding-left:\s*2px/);
-  assert.match(filterableRule[0], /padding-right:\s*20px/);
+  assert.match(filterableRule[0], /padding-right:\s*2px/);
 });
 
 test('header width measurement reserves only the icons that are present', function() {

@@ -451,6 +451,7 @@
       },
       "filter": {
         "openMenu": "Open filter menu for {column}",
+        "clearColumnSearch": "Clear search for {column}",
         "searchValues": "Search",
         "selectAll": "Select All",
         "apply": "Apply",

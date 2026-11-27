@@ -124,6 +124,18 @@ export function xmlEscape(value) {
     .replace(/'/g, '&apos;');
 }
 
+//2026.11.03 by codex, Preserve SpreadsheetML text without emitting invalid XML code units.
+function escapeExcelText(value) {
+  var text = String(value).replace(/_x[0-9a-f]{4}_/gi, function(match) {
+    return '_x005F_' + match.slice(1);
+  });
+  return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, function(character) {
+    if (character.length === 2) return character;
+    var code = character.charCodeAt(0).toString(16).toUpperCase();
+    return '_x' + ('0000' + code).slice(-4) + '_';
+  });
+}
+
 export function normalizeExcelSheetName(value) {
   var name = value == null ? '' : String(value).trim();
   name = name.replace(/[\\\/?*\[\]:]/g, '_').replace(/^'+|'+$/g, '');
@@ -201,7 +213,7 @@ export function createExcelCell(row, col, value, type, styleId) {
   if (type === 'boolean') {
     return '<c r="' + ref + '"' + style + ' t="b"><v>' + (exportParseValue(value, 'boolean') ? '1' : '0') + '</v></c>';
   }
-  return '<c r="' + ref + '"' + style + ' t="inlineStr"><is><t' + getXmlSpaceAttribute(value) + '>' + xmlEscape(value) + '</t></is></c>';
+  return '<c r="' + ref + '"' + style + ' t="inlineStr"><is><t' + getXmlSpaceAttribute(value) + '>' + xmlEscape(escapeExcelText(value)) + '</t></is></c>';
 }
 
 function toHexByte(value) {

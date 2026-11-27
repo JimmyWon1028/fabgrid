@@ -1,3 +1,4 @@
+import { installFabGridComboGridEditor } from './fabgrid-combogrid-editor.js?v=20261030-combogrid-clear-state-v4';
 import {
   createDictionary,
   createRemoteRequest,
@@ -27,10 +28,10 @@ import {
   isMaskValueIncludingLiterals
 } from './fabgrid-editor.js';
 import { isPromiseLike, normalizeValidationResult } from './fabgrid-editor.js';
-import { installFabGridView } from './fabgrid-view.js?v=20260929-single-line-cells-v1';
-import { installFabGridFilterUi } from './fabgrid-filter-ui.js?v=20261002-excel-blank-first-v1';
-import { installFabGridSelection } from './fabgrid-selection.js?v=20261001-combo-hotkeys-v2';
-import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261001-combo-hotkeys-v2';
+import { installFabGridView } from './fabgrid-view.js?v=20261030-combogrid-cell-v2';
+import { installFabGridFilterUi } from './fabgrid-filter-ui.js?v=20261030-combogrid-cell-v2';
+import { installFabGridSelection } from './fabgrid-selection.js?v=20261030-combogrid-cell-v2';
+import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261127-combo-clear-v1';
 import { CellType, GroupRow, Row, createGridPanel } from './fabgrid-types.js?v=20260716-row-types-v1';
 import { Control, registerControl, unregisterControl } from '../core/control.js?v=20260716-control-events-v3';
 import { DatePopup } from '../editbox/date-popup.js?v=20260725-remove-mono-variants-v1';
@@ -172,6 +173,8 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     footerLabel: '',
     footerRows: null,
     multiSelectRows: false,
+    //2026.10.07 modify by codex, preserve cell-click row selection unless explicitly disabled.
+    selectRowOnCellClick: true,
     selectionCheckboxWidth: 44,
     allowSorting: true,
     allowMultiSorting: true,
@@ -407,6 +410,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     },
     filter: {
       openMenu: 'Open filter menu for {column}',
+      clearColumnSearch: 'Clear search for {column}',
       searchValues: 'Search',
       selectAll: 'Select All',
       apply: 'Apply',
@@ -680,7 +684,11 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this._boundDocumentMouseDown = bind(this, this.handleDocumentMouseDown);
     this._boundFullscreenChange = bind(this, this.handleFullscreenChange);
     this._boundBusyEvent = bind(this, this.blockBusyEvent);
-    this._boundResize = bind(this, this.invalidate);
+    //2026.10.22 by codex, resize must refresh star layout before the scheduled view render.
+    this._boundResize = bind(this, function() {
+      this._starSizingLayoutPending = this._hasStarColumns === true;
+      this.invalidate();
+    });
 
     this.setColumns(this.options.columns || [], true);
     this.applyInitialFilterRules(this.options.filterRules);
@@ -1022,6 +1030,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       this.root,
       this.dateboxPanel,
       this.comboboxPanel,
+      this.comboGridPanel,
       this.colorPanel
     ];
     var i;
@@ -1225,6 +1234,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
         emptyText: this.getText('combobox.emptyText')
       });
     }
+    if (this.editorConfig && this.editorConfig.type === 'combogrid') this.syncComboGridEditorLocale();
     if (this.colorPanel) {
       this.colorPanel.setAttribute('aria-label', this.getText('aria.colorPicker'));
     }
@@ -1249,7 +1259,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     if (this.editorIconConfigs && this.editorIconConfigs.length) {
       return this.editorIconConfigs[0].ariaLabel || this.editorIconConfigs[0].label || this.editorIconConfigs[0].title || this.getText('aria.cellEditor');
     }
-    if (this.editorConfig && this.editorConfig.type === 'combo') {
+    if (this.editorConfig && (this.editorConfig.type === 'combo' || this.editorConfig.type === 'combogrid')) {
       return this.getText('aria.openComboBox');
     }
     if (this.editorConfig && this.editorConfig.type === 'color') {
@@ -1375,6 +1385,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       if (rect && (rect.width <= 0 || rect.height <= 0)) {
         return;
       }
+      self._starSizingLayoutPending = self._hasStarColumns === true;
       self.invalidate();
     });
     this._resizeObserver.observe(this.host);
@@ -1466,8 +1477,17 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     normalizeColumnMaskOptions(col, definition);
     col._index = grid.columns.length;
     col._width = Math.max(1, toNumber(col.width, grid.options.columnMinWidth));
+    //2026.10.22 by codex, expose resolved pixels without replacing the configured star width.
+    Object.defineProperty(col, 'renderWidth', {
+      configurable: true,
+      enumerable: true,
+      get: function() {
+        return col.visible === false ? 0 : col._width;
+      }
+    });
     defineColumnInternalProperty(col, '_headerParent', parent);
     defineColumnInternalProperty(col, '_headerDepth', depth);
+    defineColumnInternalProperty(col, '_starSized', false);
     grid.columns.push(col);
     grid._columnHeaderDepth = Math.max(grid._columnHeaderDepth, depth + 1);
     while (parent) {
@@ -2219,6 +2239,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.cancelHeaderSearchTimer();
     this.resetAutoSearch();
     this.finishEditing(false);
+    this.disposeComboGridPopup();
     this.unbindPointerInteractionEvents();
     this.unbindVerticalScrollbarDragEvents();
     this.unbindHorizontalScrollbarDragEvents();
@@ -2372,6 +2393,8 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       this.toggleRowSelection(rowIndex, null, true);
     } else if (area === 'rowHeader') {
       this.toggleRowSelection(rowIndex, colIndex);
+    } else if (this.options.multiSelectRows === true && this.options.selectRowOnCellClick === false) {
+      this._selectVisibleCell(rowIndex, colIndex);
     } else if (this.shouldEditOnSelect(rowIndex, colIndex)) {
       this._selectVisibleRow(rowIndex, colIndex);
     } else {
@@ -2768,6 +2791,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
         config.options[name] = column[name];
       }
     }
+    if (config.type === 'combogrid') config.options.limitToList = true;
     return config;
   }
 
@@ -2854,7 +2878,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
 
   function getEditorIconConfigWidth(icons, type) {
     if (!icons || !icons.length) {
-      return isDateLikeEditorType(type) || type === 'combo' || type === 'color' ? 22 : 0;
+      return type === 'combogrid' ? 46 : (type === 'combo' ? 40 : (isDateLikeEditorType(type) || type === 'color' ? 22 : 0));
     }
     return getIconConfigWidth(icons, 22);
   }
@@ -3005,7 +3029,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     if (type === 'colour' || type === 'colorbox' || type === 'colourbox') {
       return 'color';
     }
-    if (type === 'text' || type === 'number' || type === 'time' || type === 'date' || type === 'combo' || type === 'color') {
+    if (type === 'text' || type === 'number' || type === 'time' || type === 'date' || type === 'combo' || type === 'combogrid' || type === 'color') {
       return type;
     }
     return 'text';
@@ -3475,6 +3499,14 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
           this.setMultiSelectRows(value);
         }
       },
+      selectRowOnCellClick: {
+        get: function() {
+          return this.options.selectRowOnCellClick !== false;
+        },
+        set: function(value) {
+          this.options.selectRowOnCellClick = value !== false;
+        }
+      },
       selectedRow: {
         get: function() {
           var row = this.selection && this.selection.row;
@@ -3487,11 +3519,22 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
           var rows;
           var item;
           var i;
+          var j;
           if (this.options.multiSelectRows === true) {
             rows = [];
             for (i = 0; i < this.view.length; i += 1) {
-              if (this.selectedRowMap[i]) {
-                rows.push(this.view[i]);
+              item = this.view[i];
+              //2026.11.13 by codex, Include checked details hidden by collapsed groups without returning group headers.
+              if (this.isRowGroup(item)) {
+                if (item.collapsed) {
+                  for (j = 0; j < item.items.length; j += 1) {
+                    if (this.isItemSelected(item.items[j])) {
+                      rows.push(item.items[j]);
+                    }
+                  }
+                }
+              } else if (!this.isRowGroupFooter(item) && this.selectedRowMap[i]) {
+                rows.push(item);
               }
             }
             return rows;
@@ -4654,6 +4697,13 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     shouldUseThousandsSeparator: shouldUseThousandsSeparator,
     toNumber: toNumber,
     trimText: trimText
+  });
+  installFabGridComboGridEditor(FabGrid, {
+    getColumnEditorConfig: getColumnEditorConfig,
+    getComboboxData: getComboboxData,
+    getComboboxItemText: getComboboxItemText,
+    getComboboxItemValue: getComboboxItemValue,
+    normalizeEditorCharcase: normalizeEditorCharcase
   });
   defineWijmoCompatibility(FabGrid);
   FabGrid.SelectionMode = SELECTION_MODE;

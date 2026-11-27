@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabGrid Search Row Clear</title>
+  <link rel="stylesheet" href="../src/fabui.css?v=20261022-search-row-clear-v3">
+  <style>
+    body { margin: 20px; font: 14px sans-serif; }
+    .grid-host { width: 900px; max-width: 100%; height: 230px; margin-bottom: 16px; }
+    #result { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <p>Search Row clear buttons: each × clears only its own column.</p>
+  <div id="local" class="grid-host"></div>
+  <div id="remote" class="grid-host"></div>
+  <pre id="result">Running browser checks...</pre>
+  <script type="module">
+    import fabui from '../src/fabui.js?v=20261022-search-row-clear-v3';
+
+    window.fabui = fabui;
+
+    var result = { passed: false, checks: [] };
+    var output = document.getElementById('result');
+    var local;
+    var remote;
+    var requests = [];
+    var customClicks = [];
+    var events = [];
+    var rows = [
+      { id: 1, code: 'Alpha', status: 'Open', date: '2026/10/22' },
+      { id: 2, code: 'Beta', status: 'Open', date: '2026/10/22' },
+      { id: 3, code: 'Alpha', status: 'Closed', date: '2026/10/22' },
+      { id: 4, code: 'Beta', status: 'Open', date: '2026/10/22' }
+    ];
+    function wait(delay) { return new Promise(function(resolve) { setTimeout(resolve, delay || 80); }); }
+    function check(name, condition) {
+      if (!condition) { throw new Error(name); }
+      result.checks.push(name);
+    }
+    function input(grid, col) { return grid.header.querySelector('.fg-header-search-input[data-col="' + col + '"]'); }
+    function button(grid, col) { return grid.header.querySelector('.fg-header-search-clear[data-col="' + col + '"]'); }
+    function visible(grid, col) { return getComputedStyle(button(grid, col)).display !== 'none'; }
+    function clear(grid, col) { button(grid, col).click(); }
+    function columns() {
+      return [
+        { binding: 'id', visible: false },
+        { binding: 'code', header: 'Code', width: 220, search: { icons: [{ text: '?', title: 'Custom search action', onClick: function(args) { customClicks.push(args.iconIndex); } }] } },
+        { binding: 'status', header: 'Status', width: 180 },
+        { binding: 'date', header: 'Date', width: 180, editor: 'date', mask: '9999/99/99' }
+      ];
+    }
+    var rules = [{ field: 'code', op: 'starts', value: 'A' }, { field: 'status', op: 'eq', value: 'Open' }];
+    try {
+      local = new fabui.FabGrid('#local', {
+        columns: columns(), itemsSource: rows, filterMode: ['searchRow'], searchDelay: 180,
+        frozenColumns: 2, frozenRightColumns: 1,
+        filterChanged: function(grid, args) { events.push(args.source); }
+      });
+      window.searchClearGrid = local;
+      await wait();
+      check('empty inputs hide clear buttons', !visible(local, 0) && !visible(local, 1) && !visible(local, 2));
+      local.filterPredicate = function(row) { return row.id !== 4; };
+      local.setSearch('o');
+      local.setFilterRules(rules);
+      check('initial two-column filter returns one row', local.view.length === 1 && local.view[0].id === 1 && visible(local, 0) && visible(local, 1));
+      var custom = local.header.querySelector('[data-col="0"][data-icon-index="0"]');
+      custom.click();
+      check('custom icon index and behavior are retained', customClicks.length === 1 && customClicks[0] === 0 && local.view.length === 1);
+      clear(local, 0);
+      check('clear reapplies rows with only the other column condition', local.view.map(function(row) { return row.id; }).join(',') === '1,2' && input(local, 0).value === '' && input(local, 1).value === 'Open');
+      check('clear retains global search, predicate and operators', local.searchText === 'o' && !!local.filterPredicate && local.columnSearchOperators['binding:status'] === 'eq' && local.columnSearchOperators['binding:code'] === 'starts');
+      check('cleared input hides its button and retains focus', !visible(local, 0) && visible(local, 1) && document.activeElement === input(local, 0));
+      clear(local, 1);
+      check('last column clear deactivates column filtering', !local.hasColumnSearch && local.view.length === 3 && !visible(local, 1));
+      local.setSearch('Beta');
+      local.setColumnSearch(local.columns[1], 'Alpha');
+      check('empty view still displays a usable clear button', local.view.length === 0 && visible(local, 0));
+      clear(local, 0);
+      check('clear recovers an empty view with global filtering retained', local.view.length === 1 && local.view[0].id === 2 && local.searchText === 'beta');
+      var typedInput = input(local, 0);
+      typedInput.value = 'Alpha';
+      typedInput.dispatchEvent(new Event('input', { bubbles: true }));
+      check('typing shows clear immediately before debounce', visible(local, 0) && !!local.headerSearchTimer);
+      clear(local, 0);
+      var eventCount = events.length;
+      await wait(300);
+      check('clear cancels pending search and applies only once', !local.headerSearchTimer && events.length === eventCount && local.view.length === 1 && local.view[0].id === 2);
+      local.setSearch('');
+      local.setColumnSearch(local.columns[1], 0);
+      check('zero search value shows clear', input(local, 0).value === '0' && visible(local, 0));
+      clear(local, 0);
+      local.setColumnSearch(local.columns[3], '2026/10/22');
+      var dateInput = input(local, 2);
+      local.showHeaderSearchDateboxPanel(dateInput, local.columns[3]);
+      check('date trigger coexists with clear', visible(local, 2) && !!local.header.querySelector('[data-col="2"][data-icon-index="0"]') && local.isDateboxPanelOpen());
+      clear(local, 2);
+      check('date clear closes popup and removes its filter', !local.isDateboxPanelOpen() && input(local, 2).value === '' && !visible(local, 2) && local.view.length === 3);
+      remote = new fabui.FabGrid('#remote', {
+        columns: columns(), filterMode: ['searchRow'], remote: true,
+        loader: function(request) {
+          requests.push(request);
+          var filters = request.filterRules ? JSON.parse(request.filterRules) : [];
+          var matches = rows.filter(function(row) {
+            return filters.every(function(rule) {
+              return rule.op === '=' ? row[rule.field] === rule.value :
+                String(row[rule.field]).indexOf(rule.value) === 0;
+            });
+          });
+          return Promise.resolve({ rows: matches, total: matches.length });
+        }
+      });
+      await wait();
+      remote.setFilterRules(rules);
+      await wait();
+      var before = requests.length;
+      clear(remote, 0);
+      await wait();
+      check('remote clear sends one load only', requests.length === before + 1);
+      var sentRules = JSON.parse(requests[requests.length - 1].filterRules);
+      check('remote request retains only the other configured rule', sentRules.length === 1 && sentRules[0].field === 'status' && sentRules[0].value === 'Open' && input(remote, 1).value === 'Open');
+      check('remote returned rows reflect the remaining condition', remote.view.map(function(row) { return row.id; }).join(',') === '1,2,4');
+      await import('../src/locales/fabui-locale.zh-TW.js?v=20261022-search-row-clear-v3');
+      check('clear labels update with the locale pack', button(local, 0).getAttribute('aria-label').indexOf('清除') >= 0);
+      local.setFilterRules(rules);
+      result.passed = true;
+      result.localRowIds = local.view.map(function(row) { return row.id; });
+      result.remoteRulesAfterClear = remote.getFilterRules();
+    } catch (error) {
+      result.error = error.stack || String(error);
+    }
+    output.textContent = JSON.stringify(result, null, 2);
+    output.dataset.complete = 'true';
+  </script>
+</body>
+</html>

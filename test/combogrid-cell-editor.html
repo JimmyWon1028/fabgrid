@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>ComboGrid cell editor checks</title></head>
+<body>
+  <form id="background"><input id="standalone"><input id="outside"><div id="grid" style="height:240px;width:650px"></div></form>
+  <pre id="result">Running</pre>
+  <script type="module">
+    var checks = [];
+    var mode = new URLSearchParams(location.search).get('mode') || 'source';
+    function check(name, condition) {
+      if (!condition) throw new Error(name);
+      checks.push(name);
+    }
+    //2026.10.30 by codex, Compare actual borders with a regular FabGrid under the same external theme.
+    function sameBorders(first, second) {
+      var a = getComputedStyle(first);
+      var b = getComputedStyle(second);
+      return ['Top', 'Right', 'Bottom', 'Left'].every(function(side) {
+        return ['Style', 'Width', 'Color'].every(function(part) {
+          var key = 'border' + side + part;
+          return a[key] === b[key];
+        });
+      });
+    }
+    function settle() { return new Promise(function(resolve) { setTimeout(resolve, 80); }); }
+    function key(target, value, extra) {
+      var event = new KeyboardEvent('keydown', Object.assign({ key: value, bubbles: true, cancelable: true }, extra));
+      target.dispatchEvent(event);
+      return event;
+    }
+    function click(target) { target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); }
+    function fits(input) {
+      var style = getComputedStyle(input);
+      var canvas = document.createElement('canvas');
+      var context = canvas.getContext('2d');
+      context.font = style.font;
+      return context.measureText(input.value).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    }
+    //2026.10.30 by codex, Verify the rendered shared glyph instead of only checking button geometry.
+    function clearGlyphVisible(button) {
+      var glyph = getComputedStyle(button, '::before');
+      var rect = button.getBoundingClientRect();
+      var context = document.createElement('canvas').getContext('2d');
+      context.font = glyph.font;
+      return glyph.content.replace(/['"]/g, '') === '\u00d7' && glyph.display !== 'none' &&
+        glyph.visibility === 'visible' && glyph.color !== 'transparent' &&
+        !/rgba\([^)]*,\s*0\s*\)/.test(glyph.color) && Number(getComputedStyle(button).opacity) > 0 &&
+        parseFloat(glyph.fontSize) > 0 && context.measureText('\u00d7').width <= rect.width &&
+        parseFloat(glyph.lineHeight) <= rect.height;
+    }
+    function near(a, b) { return Math.abs(a - b) <= 1; }
+    try {
+      var css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = mode === 'source' ? '../src/fabui.css' : '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.css';
+      document.head.appendChild(css);
+      await new Promise(function(resolve, reject) { css.onload = resolve; css.onerror = reject; });
+      var fabui;
+      if (mode === 'source') fabui = (await import('../src/fabui.js')).default;
+      else {
+        var script = document.createElement('script');
+        script.src = '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.js';
+        document.head.appendChild(script);
+        await new Promise(function(resolve, reject) { script.onload = resolve; script.onerror = reject; });
+        fabui = window.fabui;
+      }
+      var choices = [
+        { item: '010', label: 'First', ordno: 'PO-1', prdno: 'IPN-1', dcno: '2644' },
+        { item: '040', label: 'Second', ordno: 'PO-2', prdno: 'IPN-2', dcno: '2645' },
+        { item: '050', label: 'Third', ordno: 'PO-3', prdno: 'IPN-3', dcno: '2646' }
+      ];
+      var columns = [
+        { binding: 'item', header: 'Item', width: 60 },
+        { binding: 'ordno', header: 'Order', width: 160 },
+        { binding: 'prdno', header: 'IPN', width: 250 },
+        { binding: 'dcno', header: 'DateCode', width: 100 }
+      ];
+      var editor = { type: 'combogrid', data: choices, columns: columns, valueField: 'item', textField: 'item', panelWidth: 590, panelHeight: 160 };
+      var data = Array.from({ length: 100 }, function(_, i) { return { choice: i % 2 ? '040' : '010', labelChoice: '010', text: 'Row ' + i, combo: 'a' }; });
+      var grid = new fabui.FabGrid('#grid', {
+        itemsSource: data, filterMode: false, allowEditing: true, editOnSelect: false,
+        columns: [
+          { binding: 'choice', header: 'Detail', width: 100, isRequired: false, editor: editor },
+          { binding: 'labelChoice', width: 120, editor: Object.assign({}, editor, { textField: 'label' }) },
+          { binding: 'text', width: 140 },
+          { binding: 'combo', width: 100, editor: { type: 'combo', data: ['a', 'b', 'c'] } },
+          { binding: 'date', width: 140, editor: 'date' },
+          { binding: 'color', width: 100, editor: 'color' },
+          { binding: 'icons', width: 100, editor: { type: 'text', icons: [{ iconCls: 'icon-search', width: 22 }] } }
+        ]
+      });
+      var standalone = new fabui.EditBox('#standalone', { type: 'combogrid', data: choices, columns: columns, valueField: 'item', textField: 'item', width: 100, value: '010' });
+      var backgroundKeys = 0;
+      document.getElementById('background').addEventListener('keydown', function() { backgroundKeys += 1; });
+      function start(row, col) { grid.select(row == null ? 0 : row, col == null ? 0 : col); grid.startEditing(row == null ? 0 : row, col == null ? 0 : col); }
+      check('normal cells contain values without permanent controls', grid.root.querySelector('.fg-cell[data-row="0"][data-col="0"]').textContent === '010' && getComputedStyle(grid.editor).display === 'none' && getComputedStyle(grid.editorIconHost).display === 'none');
+      click(grid.root.querySelector('.fg-cell[data-row="0"][data-col="0"]'));
+      check('single click selects without editing by default', !grid.editing);
+      grid.root.focus();
+      key(grid.root, 'F2');
+      check('F2 enters formal ComboGrid editor', grid.editing && grid.editorConfig.type === 'combogrid');
+      key(grid.editor, 'Escape');
+      grid.root.focus();
+      key(grid.root, 'Enter');
+      check('Enter enters formal ComboGrid editor', grid.editing && grid.editorConfig.type === 'combogrid');
+      key(grid.editor, 'Escape');
+      grid.root.focus();
+      key(grid.root, 'ArrowDown', { altKey: true });
+      check('Alt Down starts editing and opens the dropdown', grid.editing && grid.comboGridPopup.visible);
+      key(grid.editor, 'Escape');
+      key(grid.editor, 'Escape');
+      start();
+      check('editor opening shortcuts stay inside ComboGrid', backgroundKeys === 0);
+      check('combogrid is a formal editor type', grid.editorConfig.type === 'combogrid' && grid.editor.getAttribute('data-editor-type') === 'combogrid');
+      var cellRect = grid.root.querySelector('.fg-cell[data-row="0"][data-col="0"]').getBoundingClientRect();
+      var editorRect = grid.editor.getBoundingClientRect();
+      check('native editor fills the entire cell with square border', near(cellRect.left, editorRect.left) && near(cellRect.top, editorRect.top) && near(cellRect.width, editorRect.width) && near(cellRect.height, editorRect.height) && getComputedStyle(grid.editor).borderRadius === '0px');
+      check('native editor shows clear then rightmost dropdown', grid.editorIconHost.children.length === 2 && grid.editorIconHost.lastElementChild.classList.contains('fg-editor-trigger-combogrid'));
+      check('formal ComboGrid clear pseudo-element displays the shared multiplication sign', clearGlyphVisible(grid.editorIconHost.firstElementChild));
+      key(grid.editor, 'F4');
+      var popup = grid.comboGridPopup;
+      check('formal editor reuses ComboGrid FabGrid dropdown', popup && popup.grid instanceof fabui.FabGrid && popup.grid.columns.length === 4);
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'Enter');
+      check('dropdown Enter chooses value without premature source write', grid.editing && grid.editor.value === '040' && grid.getEditorValue() === '040' && data[0].choice === '010' && !popup.visible);
+      key(grid.editor, 'Escape');
+      check('Escape cancels selected draft', !grid.editing && data[0].choice === '010');
+      start();
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'Escape');
+      check('popup Escape cancels only preview and keeps editing', grid.editing && !popup.visible && grid.editor.value === '010' && data[0].choice === '010');
+      key(grid.editor, 'F4');
+      click(popup.grid.root.querySelector('.fg-cell[data-row="1"][data-col="2"]'));
+      check('mouse selection from any column updates draft', grid.editor.value === '040' && grid.getEditorValue() === '040' && data[0].choice === '010');
+      key(grid.editor, 'Tab');
+      check('Tab commits and ends when editOnSelect false', !grid.editing && data[0].choice === '040');
+      start();
+      click(grid.editorIconHost.querySelector('.fg-editor-trigger-combogrid-clear'));
+      check('clear button is hidden immediately for blank draft', getComputedStyle(grid.editorIconHost.firstElementChild).visibility === 'hidden');
+      check('clear button changes draft to blank', grid.editor.value === '' && grid.getEditorValue() === '' && data[0].choice === '040');
+      key(grid.editor, 'Escape');
+      check('Escape after clear restores the original source and display', !grid.editing && data[0].choice === '040' && grid.root.querySelector('.fg-cell[data-row="0"][data-col="0"]').textContent === '040');
+      start();
+      check('cancel and reopen restore visible clear button for original value', clearGlyphVisible(grid.editorIconHost.firstElementChild));
+      click(grid.editorIconHost.querySelector('.fg-editor-trigger-combogrid-clear'));
+      key(grid.editor, 'Enter');
+      check('Enter after clear commits blank to source', data[0].choice === '');
+      if (grid.editing) grid.finishEditing(false);
+      start();
+      check('reopened blank cell keeps clear button hidden', getComputedStyle(grid.editorIconHost.firstElementChild).visibility === 'hidden');
+      key(grid.editor, 'Tab');
+      check('blank is committed for optional column', !grid.editing && data[0].choice === '');
+      start();
+      key(grid.editor, 'F4');
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'Enter');
+      check('selection restores visible clear button', clearGlyphVisible(grid.editorIconHost.firstElementChild));
+      document.getElementById('outside').focus();
+      check('focus leave commits without stealing focus', !grid.editing && data[0].choice === '040' && document.activeElement.id === 'outside');
+      start();
+      key(grid.editor, 'F4');
+      popup.grid.root.focus();
+      check('focus into dropdown belongs to same edit', grid.editing && popup.visible && grid.containsFocusTarget(popup.grid.root));
+      key(popup.grid.root, 'Tab');
+      check('Tab from dropdown follows Grid commit contract', !grid.editing && !popup.visible);
+      start();
+      key(grid.editor, 'F4');
+      popup.grid.root.focus();
+      key(popup.grid.root, 'Escape');
+      check('popup Escape restores focus to Grid editor', grid.editing && !popup.visible && document.activeElement === grid.editor);
+      grid.finishEditing(false);
+      start();
+      key(grid.editor, 'F4');
+      key(grid.editor, 'Home');
+      key(grid.editor, 'Enter');
+      click(grid.root.querySelector('.fg-cell[data-row="1"][data-col="2"]'));
+      check('clicking another cell commits old value', data[0].choice === '010' && !grid.editing && grid.selection.row === 1 && grid.selection.col === 2);
+      start();
+      key(grid.editor, 'Delete');
+      grid.columns[0].isRequired = true;
+      check('required validation retains empty editor', grid.finishEditing(true) === false && grid.editing && data[0].choice === '010' && grid.editor.getAttribute('aria-invalid') === 'true');
+      grid.finishEditing(false);
+      grid.columns[0].isRequired = false;
+      grid.columns[0].stayOnInvalid = true;
+      grid.columns[0].validate = function(args) { return args.value === '050' ? 'Rejected' : null; };
+      start();
+      key(grid.editor, 'F4');
+      key(grid.editor, 'End');
+      key(grid.editor, 'Enter');
+      check('custom validation uses selected valueField', grid.finishEditing(true) === false && data[0].choice === '010' && grid.editing);
+      grid.finishEditing(false);
+      grid.columns[0].validate = null;
+      grid.columns[0].validate = function(args) { return Promise.resolve(args.value === '050' ? 'Async rejected' : null); };
+      start();
+      key(grid.editor, 'F4');
+      key(grid.editor, 'End');
+      key(grid.editor, 'Enter');
+      check('async validation keeps source unchanged while pending', grid.finishEditing(true) === false && data[0].choice === '010');
+      await settle();
+      check('async invalid value stays in the same editor', grid.editing && grid.editor.value === '050' && data[0].choice === '010');
+      grid.finishEditing(false);
+      grid.columns[0].validate = null;
+      grid.columns[0].stayOnInvalid = false;
+      start();
+      var cancelCommit = function(sender, args) { args.cancel = true; };
+      grid.cellEditEnding.addHandler(cancelCommit);
+      check('cellEditEnding may cancel ComboGrid commit', grid.finishEditing(true) === false && grid.editing);
+      grid.cellEditEnding.removeHandler(cancelCommit);
+      grid.finishEditing(false);
+      start(0, 1);
+      check('combogrid textField display matches combo rules', grid.editor.value === 'First' && grid.cells.getCellData(0, 1, true) === 'First');
+      key(grid.editor, 'F4');
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'Enter');
+      grid.finishEditing(true);
+      check('textField label writes only valueField to source', data[0].labelChoice === '040' && grid.cells.getCellData(0, 1, true) === 'Second');
+      grid.options.editOnSelect = true;
+      click(grid.root.querySelector('.fg-cell[data-row="0"][data-col="0"]'));
+      check('editOnSelect true starts formal editor on cell click', grid.editing && grid.editorConfig.type === 'combogrid');
+      start();
+      key(grid.editor, 'Tab');
+      check('editOnSelect true Tab continues to next editable cell', grid.editing && grid.editing.col === 1);
+      key(grid.editor, 'Tab', { shiftKey: true });
+      check('Shift Tab continues back to ComboGrid editor', grid.editing && grid.editing.col === 0 && grid.editorConfig.type === 'combogrid');
+      grid.finishEditing(false);
+      grid.options.editOnSelect = false;
+      start(0, 3);
+      grid.showComboboxPanel(true);
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'Enter');
+      grid.finishEditing(true);
+      check('existing combo editor still selects and commits', data[0].combo === 'b');
+      check('handled dropdown navigation never reaches background form', backgroundKeys === 0);
+      grid.columns[0].isReadOnly = true;
+      grid.select(0, 0);
+      check('readonly column cannot start ComboGrid editing or expose clear controls', grid.startEditing(0, 0) === false && !grid.editing && getComputedStyle(grid.editorIconHost).display === 'none');
+      grid.columns[0].isReadOnly = false;
+      standalone.readonly(true);
+      var readonlyValue = standalone.getValue();
+      standalone.getIcon(1).click();
+      check('standalone readonly clear button cannot change value', standalone.getValue() === readonlyValue);
+      standalone.readonly(false);
+      for (var col of [3, 4, 5, 6]) {
+        start(0, col);
+        check('existing editor column ' + col + ' still reserves overlay button space', parseFloat(getComputedStyle(grid.editor).paddingRight) >= grid.getEditorIconHostWidth() + 6);
+        var triggerGlyph = getComputedStyle(grid.editorIconHost.firstElementChild, '::before');
+        check('existing editor column ' + col + ' keeps its original pseudo-element content', triggerGlyph.content === '""');
+        grid.finishEditing(false);
+      }
+      start();
+      for (var theme of fabui.EditBox.themes) {
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = '../src/theme/fabgrid.' + theme + '.css';
+        document.head.appendChild(link);
+        await new Promise(function(resolve, reject) { link.onload = resolve; link.onerror = reject; });
+        for (var text of ['010', '040']) {
+          grid.editor.value = text;
+          standalone.setValue(text);
+          var shellRect = standalone._control._shell.getBoundingClientRect();
+          var standaloneArrow = standalone._control._trigger.getBoundingClientRect();
+          var standaloneClear = standalone.getIcon(1).getBoundingClientRect();
+          var nativeArrow = grid.editorIconHost.lastElementChild.getBoundingClientRect();
+          var nativeClear = grid.editorIconHost.firstElementChild.getBoundingClientRect();
+          check(theme + ' ' + text + ' fits standalone 100px and both buttons', fits(standalone.textbox()) && near(shellRect.width, 100) && standaloneArrow.right <= shellRect.right && standaloneClear.width >= 18 && standaloneClear.right <= standaloneArrow.left + 1);
+          check(theme + ' ' + text + ' fits native 100px and both buttons', fits(grid.editor) && near(grid.editor.getBoundingClientRect().width, 100) && nativeClear.width === 18 && nativeArrow.width === 28 && nativeArrow.right <= grid.editor.getBoundingClientRect().right && nativeClear.right <= nativeArrow.left + 1);
+        }
+        check(theme + ' native clear glyph is visible and inherits the shared theme icon color', clearGlyphVisible(grid.editorIconHost.firstElementChild) && getComputedStyle(grid.editorIconHost.firstElementChild, '::before').color === getComputedStyle(standalone.getIcon(1), '::before').color);
+        check(theme + ' standalone clear glyph remains visible', clearGlyphVisible(standalone.getIcon(1)));
+        key(grid.editor, 'F4');
+        check(theme + ' formal dropdown body borders match FabGrid', sameBorders(popup.grid.root.querySelector('.fg-cell'), grid.root.querySelector('.fg-cell')));
+        check(theme + ' formal dropdown header borders match FabGrid', sameBorders(popup.grid.root.querySelector('.fg-header-cell'), grid.root.querySelector('.fg-header-cell')) && sameBorders(popup.grid.root.querySelector('.fg-header'), grid.root.querySelector('.fg-header')));
+        check(theme + ' formal dropdown frame matches FabGrid without a second frame', sameBorders(popup.grid.root, grid.root) && getComputedStyle(popup.panel).borderTopWidth === '0px');
+        key(grid.editor, 'Escape');
+        link.remove();
+      }
+      grid.finishEditing(false);
+      grid.scrollIntoView(80, 0);
+      await settle();
+      start(80, 0);
+      key(grid.editor, 'F4');
+      check('editing again after scroll positions a live popup', popup.visible && popup.panel.getBoundingClientRect().width > 0 && grid.editing.row === 80);
+      grid.startResize({ clientX: 0, preventDefault: function() {}, stopPropagation: function() {} }, 0);
+      grid.handlePointerMove({ clientX: 20, preventDefault: function() {} });
+      grid.handlePointerUp({});
+      check('column resize repositions native editor', near(grid.editor.getBoundingClientRect().width, 120));
+      grid.bodyScroll.scrollTop = 0;
+      grid.bodyScroll.dispatchEvent(new Event('scroll'));
+      await settle();
+      check('scrolling edited cell outside viewport closes popup', !popup.visible && !popup._openEventsBound);
+      grid.finishEditing(false);
+      start();
+      key(grid.editor, 'F4');
+      var panel = popup.panel;
+      var popupGridRoot = popup.grid.root;
+      grid.dispose();
+      check('dispose removes popup Grid and open listeners', !panel.isConnected && !popupGridRoot.isConnected && popup.destroyed && !popup._openEventsBound);
+      standalone.destroy();
+      document.getElementById('result').textContent = JSON.stringify({ passed: true, mode: mode, checks: checks });
+    } catch (error) {
+      document.getElementById('result').textContent = JSON.stringify({ passed: false, mode: mode, checks: checks, error: error.stack || String(error) });
+    }
+  </script>
+</body>
+</html>

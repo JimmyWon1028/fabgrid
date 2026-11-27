@@ -1,5 +1,5 @@
 import { createEditorDefinitions } from './editbox/editbox-definitions.js?v=20260803-text-charcase-v2';
-import { createEditBoxFactory } from './editbox/editbox.js?v=20261001-combo-hotkeys-v2';
+import { createEditBoxFactory } from './editbox/editbox.js?v=20261030-combogrid-cell-v2';
 import { createButtonFactory } from './button/button.js?v=20260725-remove-mono-variants-v1';
 import { createAccordionFactory } from './accordion/accordion.js?v=20260728-locale-packs-v1';
 import { createCalendarFactory } from './calendar/calendar.js?v=20260728-locale-packs-v1';
@@ -21,7 +21,7 @@ import {
 import { Clipboard } from './core/clipboard.js?v=20260724-clipboard-v1';
 import { getConfig, setConfig } from './core/config.js?v=20260723-global-config-v1';
 import { createLocaleManager } from './core/locale.js?v=20260927-priority-audit-fixes-v1';
-import { createFabGridFactory } from './grid/fabgrid.js?v=20261002-excel-blank-first-v1';
+import { createFabGridFactory } from './grid/fabgrid.js?v=20261127-combo-clear-v1';
 import { createExcelNamespace } from './grid/fabgrid-export.js?v=20260922-excel-optional-decimals-v1';
 import { CellType } from './grid/fabgrid-types.js?v=20260716-row-types-v1';
 import { createLayoutFactory } from './layout/layout.js?v=20260728-locale-packs-v1';
@@ -50,9 +50,11 @@ import { createPivotWorkspaceFactory } from './pivot/pivot-workspace.js?v=202607
 
 var localeManager = createLocaleManager();
 var editorDefinitions = createEditorDefinitions();
+var FabGridBase = createFabGridFactory(editorDefinitions, getConfig);
+var FabGrid = localeManager.registerTarget('FabGrid', FabGridBase);
 var EditBox = localeManager.registerTarget(
   'EditBox',
-  createEditBoxFactory(editorDefinitions)
+  createEditBoxFactory(editorDefinitions, FabGrid)
 );
 var Button = createButtonFactory(Control, registerControl, unregisterControl);
 var Calendar = localeManager.registerTarget(
@@ -111,8 +113,6 @@ var Form = localeManager.registerTarget(
     EditBox
   )
 );
-var FabGridBase = createFabGridFactory(editorDefinitions, getConfig);
-var FabGrid = localeManager.registerTarget('FabGrid', FabGridBase);
 var Excel = createExcelNamespace();
 var chartNamespace = createChartNamespace();
 chartNamespace.Chart = localeManager.registerTarget('Chart', chartNamespace.Chart);

@@ -403,6 +403,7 @@
     },
     filter: {
       openMenu: '打开“{column}”筛选菜单',
+      clearColumnSearch: '清除“{column}”搜索条件',
       searchValues: '搜索',
       selectAll: '全选',
       apply: '应用',

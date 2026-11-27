@@ -96,13 +96,13 @@ Diagram, Gantt, Scheduler, and HtmlEditor are not included in FabUI core. Load f
 | Performance | Two-dimensional virtualization renders only the visible range. Vertical scrolling reuses overlapping body-cell DOM together with the existing layout, Header, Footer, and Pager, while animation-frame scheduling coalesces consecutive scroll renders within the same frame by default. Quick Search caches repeated results and progressively narrows consecutive queries. Local multi-column sorting prepares each row's sort values in advance. |
 | Data sources | `itemsSource` accepts an Array or `fabui.collections.CollectionView` in both local and `remote: true` modes. Remote rows replace the Array source or update the same CollectionView instance, keeping shared Charts synchronized. Built-in `url` requests can use `credentials: 'include'`; a newer load or `dispose()` aborts an unfinished older Fetch request. |
 | Grid layout | Supports nested `columns` with merged multi-row Headers, multiple keyed Footer rows, left and right frozen column ranges that include hidden columns in their configured counts, row headers, column resizing, column visibility, cached Footer aggregates that recalculate after data view changes, alternating row backgrounds, and fullscreen mode. |
-| Column width | `width` defaults to the Grid `columnMinWidth` (`20px` by default). An explicit initial `width` may be smaller; Column has no `minWidth` property. Column-level `allowResizing: false` hides its resize handle and blocks dragging or AutoFit for that column. |
-| Sorting and filtering | Supports single-column sorting, Shift multi-column sorting, `clearSort()`, safe `getSortState()` and `getFilterState()` snapshots, `allowMultiSorting: false`, Column-level `allowSorting: false`, cancellable `sortingColumn`, numeric handling for string values with thousands separators, horizontal scroll preservation while sorting with minimal adjustment for a partially hidden clicked Header, Quick Search, Search Row, Excel-like value filters, and runtime Filter Rules including the same standard and compatibility operators in local and remote modes. |
-| Grouping and TreeGrid | Supports one to three grouping levels, subtotals with default thousands separators for numeric aggregates, collapsing, a Header context-menu action that switches between expanding and collapsing all configured row groups, `childItemsPath` TreeGrid data, ancestor-only or full-child-branch Quick Search visibility, and renderer-managed level color bands using `$RRGGBB` values. |
+| Column width | `width` accepts fixed pixels or positive decimal star weights (`'*'`, `'1*'`, `'3*'`, `'0.5*'`). Visible star columns share space left after fixed columns, row headers, selection checkboxes, and scrollbar occupancy, including across frozen panes. Container resizing preserves configured weights; read-only `renderWidth` returns resolved pixels (`0` when hidden). Stars use the global `columnMinWidth` minimum and overflow horizontally when necessary; dragging or AutoFit converts the target to fixed pixels. Unspecified widths still default to `columnMinWidth` (`20px`); explicit numeric widths may be smaller, and Column has no `minWidth` property. Column-level `allowResizing: false` blocks dragging and AutoFit while container sizing remains active. |
+| Sorting and filtering | Supports single-column sorting, Shift multi-column sorting, `clearSort()`, safe `getSortState()` and `getFilterState()` snapshots, `allowMultiSorting: false`, Column-level `allowSorting: false`, cancellable `sortingColumn`, numeric handling for string values with thousands separators, horizontal scroll preservation while sorting with minimal adjustment for a partially hidden clicked Header, Quick Search, Search Row with built-in per-column clear buttons that immediately reapply filtering while preserving other conditions, Excel-like value filters, and runtime Filter Rules including the same standard and compatibility operators in local and remote modes. |
+| Grouping and TreeGrid | Supports one to three grouping levels, subtotals with default thousands separators for numeric aggregates, collapsing, a Header context-menu action that switches between expanding and collapsing all configured row groups, `childItemsPath` TreeGrid data, ancestor-only or full-child-branch Quick Search visibility, and renderer-managed level color bands using `$RRGGBB` values. In multi-select mode, `selectedItems` includes checked details inside collapsed groups within the current filter and page, excluding synthetic group headers and footers. |
 | Row drag and drop | Supports reordering within a Grid, moving rows across Grids, TreeGrid hierarchy changes using `before`, `inside`, and `after`, and Promise-based `rowDropHandler` decisions for async move or copy workflows. |
-| Selection and clipboard | Supports Cell, CellRange, the read-only `selectedRow` active row, single-selection `unselectRow()`, `select()` with full `grid.columns` indexes, `selectedRowChanged`, multiple row selection, mouse dragging, whole-row range selection through row headers, Shift extension, keyboard navigation, and TSV copy. Multi-select row checkboxes only update checked rows and do not move the active cell; the select-all checkbox also avoids raising a single-row `selectedRowChanged`. With `autoSearch: true`, printable keys search the active column by a 500ms accumulated prefix, wrap through rows, and optionally honor `caseSensitiveSearch`. Clicking a RowHeader selects the whole row while preserving the RowHeader's original appearance; `Ctrl/Cmd + C` copies every visible column in that row. Every public event `e.col` uses the full `grid.columns` index including hidden columns; `e.viewCol` exposes the visible index when needed. CellRange borders use `activeCellBorder`. `stopNavigation` can pause user selection and scrolling while keeping programmatic APIs available. |
-| Editing and validation | Includes `text`, `number`, `time`, `date`, `combo`, and `color` editors with masks and synchronous or asynchronous validation. The `text`, `combo`, and `color` editors support `charcase: 'upper'` or `'lower'`, converting ASCII English letters while preserving all other characters; `date`, `time`, and `number` are excluded. Grid and EditBox share this definition. Combo popups share keyboard rules across Grid editors, Search Row, and Combo EditBox: Alt+Down or F4 opens the list; Up/Down navigates without wrapping and skips disabled items; Home/End goes to the first/last enabled item while open; Enter accepts the highlighted item; Escape closes without accepting it; Tab/Shift+Tab closes and follows the host control's existing focus/commit flow. Grid combo cells also accept Alt+Down/F4 before editing starts. Combo EditBox `selectOnNavigation` now defaults to `false`; explicitly setting it to `true` retains immediate selection while navigating. IME composition keys are left to the input method. The read-only `editRange` reports the currently edited cell or `null`. While a cell is editing, Enter/Shift+Enter moves right/left through editable cells and wraps to the next row's first or previous row's last editable cell, regardless of `editOnSelect`. With `editOnSelect: true`, Tab/Shift+Tab may also continue across rows and vertical arrows continue across rows. With `editOnSelect: false`, typing an accepted character on the active editable cell starts editing and replaces the original value; Tab/Shift+Tab commit and end editing, while unclaimed arrow keys keep their native editor caret behavior. Column `multiLine: true` gives text editors a `<textarea>` that can hold multiline values while cells remain single-line. Column `isReadOnly: true` prevents editing even while the Grid is editable. Column `isRequired` defaults to `false`; when enabled, empty values create a required entry in `invalidItems` and keep the editor active. Column `stayOnInvalid: true` keeps that column's other synchronous and asynchronous validation in the editor until it passes or is canceled with Escape; stale Promise results are ignored after input changes or cancellation. With `stayOnInvalid: false`, asynchronous validation keeps its post-commit behavior. Deleting rows or replacing the data source removes their stale synchronous and asynchronous errors, while row and column layout changes update every retained error index. The editor always stays on the only active cell; moving the pointer outside the edit cell keeps editing unchanged, clicking another cell commits the current value before changing selection, while programmatically selecting another cell still cancels the current edit. A keyboard focus transition out of the Grid also commits the editor, and every EditBox commits when focus leaves the control. Grid and EditBox share the compact 8×8 color palette with 63 colors and a clear-color swatch; selecting either immediately closes the popup. Color cells show the swatch while keeping the value text at the normal cell text color. During continuous editing, moving beyond the visible range scrolls one row at a time and keeps the active editor at the top or bottom boundary. |
-| Display customization | Provides Column `cssClass`, formatters, `formatItem`, `cellTemplate`, `FabGrid.CellMaker.makeLink()` link templates, Header styles, Row/GroupRow types, and event APIs. Narrow Headers reduce their outer padding to `2px`; Filter icons remain visible and keep the same position when enabled, while Headers without filtering reuse that space. Sort icons stay beside the label when possible and move below the Filter icon when the available width is insufficient without changing a fitting label's left padding. Row hover updates existing rendered cells directly instead of rebuilding the visible rows. Body cells keep their normal spacing when content fits and remove only the right padding when content is clipped. |
+| Selection and clipboard | Supports Cell, CellRange, the read-only `selectedRow` active row, single-selection `unselectRow()`, `select()` with full `grid.columns` indexes, `selectedRowChanged`, multiple row selection, mouse dragging, whole-row range selection through row headers, Shift extension, keyboard navigation, and TSV copy. `selectRowOnCellClick` defaults to `true`; with `multiSelectRows: true`, setting it to `false` makes body-cell clicks (including frozen-pane taps and click-triggered editing) move the active cell without changing checked rows. It supports constructor options and runtime assignment (`grid.selectRowOnCellClick = false`); checkboxes, row headers, keyboard selection, and programmatic row-selection APIs retain their behavior. Multi-select row checkboxes only update checked rows and do not move the active cell; the select-all checkbox also avoids raising a single-row `selectedRowChanged`. With `autoSearch: true`, printable keys search the active column by a 500ms accumulated prefix, wrap through rows, and optionally honor `caseSensitiveSearch`. Clicking a RowHeader selects the whole row while preserving the RowHeader's original appearance; `Ctrl/Cmd + C` copies every visible column in that row. Every public event `e.col` uses the full `grid.columns` index including hidden columns; `e.viewCol` exposes the visible index when needed. CellRange borders use `activeCellBorder`. `stopNavigation` can pause user selection and scrolling while keeping programmatic APIs available. |
+| Editing and validation | Includes `text`, `number`, `time`, `date`, `combo`, `combogrid`, and `color` editors with masks and synchronous or asynchronous validation. The `text`, `combo`, and `color` editors support `charcase: 'upper'` or `'lower'`, converting ASCII English letters while preserving all other characters; `date`, `time`, and `number` are excluded. Grid and EditBox share this definition. Grid Combo editors default to editable text; `editor: { type: 'combo', editable: false, data: [...] }` disables text typing, paste, cut, composition input, and deletion while retaining dropdown selection and its keyboard controls. Switching to another editor restores its normal text input. This option applies to the cell editor; Search Row retains its existing behavior. Combo popups share keyboard rules across Grid editors, Search Row, and Combo EditBox: Alt+Down or F4 opens the list; Up/Down navigates without wrapping and skips disabled items; Home/End goes to the first/last enabled item while open; Enter accepts the highlighted item; Escape closes without accepting it; Tab/Shift+Tab closes and follows the host control's existing focus/commit flow. Grid combo cells also accept Alt+Down/F4 before editing starts. Combo EditBox `selectOnNavigation` now defaults to `false`; explicitly setting it to `true` retains immediate selection while navigating. IME composition keys are left to the input method. The read-only `editRange` reports the currently edited cell or `null`. While a cell is editing, Enter/Shift+Enter moves right/left through editable cells and wraps to the next row's first or previous row's last editable cell, regardless of `editOnSelect`. With `editOnSelect: true`, Tab/Shift+Tab may also continue across rows and vertical arrows continue across rows. With `editOnSelect: false`, typing an accepted character on the active editable cell starts editing and replaces the original value; Tab/Shift+Tab commit and end editing, while unclaimed arrow keys keep their native editor caret behavior. Column `multiLine: true` gives text editors a `<textarea>` that can hold multiline values while cells remain single-line. Column `isReadOnly: true` prevents editing even while the Grid is editable. Column `isRequired` defaults to `false`; when enabled, empty values create a required entry in `invalidItems` and keep the editor active. Column `stayOnInvalid: true` keeps that column's other synchronous and asynchronous validation in the editor until it passes or is canceled with Escape; stale Promise results are ignored after input changes or cancellation. With `stayOnInvalid: false`, asynchronous validation keeps its post-commit behavior. Deleting rows or replacing the data source removes their stale synchronous and asynchronous errors, while row and column layout changes update every retained error index. The editor always stays on the only active cell; moving the pointer outside the edit cell keeps editing unchanged, clicking another cell commits the current value before changing selection, while programmatically selecting another cell still cancels the current edit. A keyboard focus transition out of the Grid also commits the editor, and every EditBox commits when focus leaves the control. Grid and EditBox share the compact 8×8 color palette with 63 colors and a clear-color swatch; selecting either immediately closes the popup. Color cells show the swatch while keeping the value text at the normal cell text color. During continuous editing, moving beyond the visible range scrolls one row at a time and keeps the active editor at the top or bottom boundary. |
+| Display customization | Provides Column `cssClass`, formatters, `formatItem`, `cellTemplate`, `FabGrid.CellMaker.makeLink()` link templates, Header styles, Row/GroupRow types, and event APIs. Narrow Headers reduce their outer padding to `2px` and let labels extend beneath the Filter icons; right-aligned labels sit as far right as the Filter icon space allows, first use available space on the left to avoid the icons and only overlap when that space runs out; Filter icons remain visible and keep the same position when enabled, while Headers without filtering reuse that space. Sort icons stay beside the label when possible and move below the Filter icon when the available width is insufficient without changing a fitting label's left padding. Row hover updates existing rendered cells directly instead of rebuilding the visible rows. Body cells keep their normal spacing when content fits and remove only the right padding when content is clipped. |
 | Import and export | Supports JSON, CSV, and XLSX. Excel exports support custom sheet names and multi-sheet workbooks from multiple Grids while preserving data-cell background and text colors from the normal formatting pipeline, frozen panes, filters, groups, Footers, and hidden columns. Exported Footer cells use a gray background with black text. Numeric Columns and numeric Footer values keep their numeric cell type and thousands-separator format; when `precision` is omitted, integer cells do not display a trailing decimal point while actual decimal values retain a decimal format. |
 | Popups | Context menus, filters, column choosers, and editor popups close with `Escape` or an outside click. Page-level filter and context-menu popups automatically rise above the Grid's containing window stacking level. With `filterMode: false`, Clear Filter is hidden. Configured `rowGroups` add an expand-all/collapse-all state item before Excel export. Row Header and fullscreen entries are independently controlled by `showRowHeaderMenu` and `showFullscreenMenu`, both hidden by default. |
 | Lifecycle | `fabui.Control.getControl()` retrieves an instance. `hasFocus` reports whether the Grid currently has focus. `beginUpdate()`/`endUpdate()` and `deferUpdate()` coalesce View updates, with read-only `isUpdating` reporting batch state. `dispose()` removes managed DOM listeners. |
@@ -114,6 +114,8 @@ Local Column uniqueness checks use `args.isDuplicate()`: each non-empty value ma
 Every numeric Column argument in a public method uses the full `grid.columns` index, including hidden columns. Decimal integer strings such as `"1"` are accepted as the same index because Column identifiers start with a letter. Visible indexes are exposed only through event `viewCol` and related `view*` fields. Wijmo-compatible calls such as `startEditing(false)` edit the current active cell, and the existing `startEditing(row, col, options)` form uses the same full Column index.
 
 For a `dataType: 'number'` Column, finite numeric strings are normalized internally for display, sorting, Search Row and Excel-like filtering, aggregates, and XLSX export. The Grid does not mutate `itemsSource`, and unformatted `getCellData()` still returns the original value. Invalid text remains visible but is excluded from numeric operations; a committed number edit writes a Number.
+
+`reload()` refreshes the current remote page without resetting the viewport. A removed active row falls through to the next row at the same index, or the previous row when the last row is removed. Empty results have no selected row. New `load()` requests, paging, sorting and filtering retain their existing scroll reset behavior.
 
 ### Sorting and Filtering
 
@@ -181,6 +183,71 @@ FabGrid cell editors, the Search Row, and `fabui.EditBox` share editor definitio
 
 See the [EditBox API](./docs/editbox-api.md) for complete examples.
 
+ComboBox and ComboGrid use the same public `fabui.EditBox` class in core and Lite:
+
+```js
+const picker = new fabui.EditBox('#item', {
+  type: 'combogrid',
+  data: rows,
+  columns: [
+    { binding: 'item', header: 'Item', width: 100 },
+    { binding: 'orderNo', header: 'Order', width: 180 }
+  ],
+  valueField: 'item',
+  textField: 'item',
+  panelWidth: 420,
+  panelHeight: 250
+});
+picker.getValue();
+picker.getText();
+picker.setValue('002');
+picker.clear();
+picker.destroy();
+```
+
+`combogrid` embeds FabGrid in the shared ComboPopup, keeps a single selected value,
+and defaults to selection-only input (`editable: false`) with a clear icon to the
+left of the rightmost dropdown trigger. Arrow keys preview; Enter confirms;
+Escape and outside clicks close without applying the preview. Delete/Backspace
+or `clear()` leaves the value and display blank. Data and columns are supplied by
+the caller; the component contains no business field names. `combo` retains its
+existing API, including the `combobox` type alias. Lite publishes only the
+`text`, `combo`, and `combogrid` EditBox types, without unrelated form controls.
+
+
+FabGrid `combo` cell editors show a flat gray clear icon only while editing a nonempty value. Clearing remains pending until the normal cell commit and can be cancelled.
+
+FabGrid also accepts a formal `combogrid` cell editor in core and Lite:
+
+```js
+const column = {
+  binding: 'detailitem', header: 'Detail item', width: 100, isRequired: false,
+  editor: {
+    type: 'combogrid', valueField: 'item', textField: 'item', data: rows,
+    columns: [
+      { binding: 'item', header: 'Item', width: 60 },
+      { binding: 'ordno', header: 'Order', width: 160 },
+      { binding: 'prdno', header: 'IPN', width: 250 },
+      { binding: 'dcno', header: 'DateCode', width: 100 }
+    ]
+  }
+};
+```
+
+Cells show text until editing begins. The native Grid input fills the cell and
+uses the shared ComboGrid popup with a clear button and a rightmost dropdown
+arrow. Its frame, header and cell borders directly follow native FabGrid styles
+and external themes, without solid separator overrides or a second frame. The clear button is hidden while the editor text is empty and reappears
+after selecting a value, without moving the dropdown arrow. The default is single selection with `editable: false` and
+`limitToList: true`; `valueField` is committed to the source while `textField`
+follows the existing combo display rules. Popup Enter accepts a draft and closes;
+the next Enter follows Grid commit/navigation. Popup Escape closes without
+accepting a preview; the next Escape cancels the edit. Tab, focus leave,
+validation and cell switching follow the existing Grid lifecycle. Grid input
+padding reserves overlay icon space only for actual `.fg-editor` elements, so
+standalone ComboGrid inputs do not reserve the addon space twice at 100px.
+See the [Grid API](./docs/fabgrid-api.md) and [source Demo](./demo/dev-combogrid.html).
+
 ## Pivot Analysis Components
 
 All Pivot components share one `PivotEngine`, avoiding duplicated aggregation work and analysis state.
@@ -207,7 +274,7 @@ FabUI core directly provides these pure JavaScript components:
 | `SwitchButton` | Wraps a native checkbox with ON/OFF, read-only, reversed, and sizing options. |
 | `FileBox` | Combines EditBox with a native file input while preserving FileList and browser security restrictions. |
 | `Form` | Manages native fields and FabUI controls with submit, load, validation, dirty, clear, and reset behavior. |
-| `EditBox` | Provides text, number, time, date, list, and color input. |
+| `EditBox` | Provides text, number, time, date, list, color, and multi-column ComboGrid input. |
 | `HtmlEditor` | Summernote-style WYSIWYG HTML editor with source mode, fullscreen, tables, media, and custom toolbars. |
 | `Tabs` | Dynamic tabs, four directions, overflow, remote content, and optional drag sorting. |
 | `Tree` | Hierarchical data, checkboxes, drag and drop, editing, search, keyboard navigation, and lazy loading. |
@@ -314,6 +381,7 @@ FabUI locale filenames.
 | PivotGrid | [Development](./demo/dev-pivot.html) | [Production](./demo/pivot.html) |
 | PivotWorkspace | [Development](./demo/dev-pivot-workspace.html) | [Production](./demo/pivot-workspace.html) |
 | EditBox | [Development](./demo/dev-editbox.html) | [Production](./demo/editbox.html) |
+| ComboGrid | [Development](./demo/dev-combogrid.html) | — |
 | All components | [Development index](./demo/dev.html) | [Production index](./demo/index.html) |
 
 Source mode loads directly from `src/` and is intended for development testing. Build mode loads from `dist/` and verifies release output. `demo/dev-grid.html` and `demo/grid.html` keep the same features, controls, defaults, and interactions; only source/dist loading and required locale loading differ.
@@ -332,7 +400,7 @@ Source mode loads directly from `src/` and is intended for development testing. 
 | Bundle | Output | Contents |
 | --- | --- | --- |
 | FabUI core | `dist/fabui.{js,min.js,css,min.css}` | FabGrid, Chart, Pivot, EditBox, and general FabUI components. |
-| FabUI Lite | `dist/fabui.lite.{js,min.js,css,min.css}` | FabGrid, TreeGrid, Chart, Pivot, `fabui.Excel` multi-sheet export, and required dependencies. |
+| FabUI Lite | `dist/fabui.lite.{js,min.js,css,min.css}` | FabGrid, TreeGrid, Chart, Pivot, `fabui.Excel` multi-sheet export, and `EditBox` (`text`, `combo`, `combogrid`) with required dependencies. |
 | Diagram | `dist/fabui.diagram.{js,min.js,css,min.css}` | Standalone `fabui.Diagram` extension. |
 | Gantt | `dist/fabui.gantt.{js,min.js,css,min.css}` | Standalone `fabui.Gantt` extension. |
 | Scheduler | `dist/fabui.scheduler.{js,min.js,css,min.css}` | Standalone `fabui.Scheduler` extension. |

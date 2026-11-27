@@ -35,6 +35,7 @@ const javascriptSources = [
   'grid/fabgrid-filter-ui.js',
   'grid/fabgrid-selection.js',
   'grid/fabgrid-editor-runtime.js',
+  'grid/fabgrid-combogrid-editor.js',
   'editbox/editbox-definitions.js',
   'editbox/editor-icons.js',
   'editbox/text-editbox.js',
@@ -46,6 +47,9 @@ const javascriptSources = [
   'editbox/combo-editbox.js',
   'editbox/color-popup.js',
   'editbox/color-editbox.js',
+  'editbox/combogrid-popup.js',
+  'editbox/combogrid-editbox.js',
+  'editbox/editbox-base.js',
   'editbox/editbox.js',
   'filebox/filebox.js',
   'form/form.js',
@@ -151,6 +155,8 @@ function createJavascriptBundle() {
     'global.fabui.setConfig = setConfig;\n' +
     'global.fabui.getConfig = getConfig;\n' +
     'global.fabui.Clipboard = Clipboard;\n' +
+    //2026.10.06 modify by codex, Publish the shared multi-sheet Excel export API in core bundles.
+    'global.fabui.Excel = createExcelNamespace();\n' +
     'global.fabui.editorDefinitions = createEditorDefinitions();\n' +
     'global.fabui.Control = Control;\n' +
     'global.fabui.collections = { CollectionView: CollectionView };\n' +
@@ -162,7 +168,8 @@ function createJavascriptBundle() {
     'global.fabui.RadioButton = createRadioButtonFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
     'global.fabui.RadioGroup = createRadioGroupFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.RadioButton);\n' +
     'global.fabui.chart = createChartNamespace();\n' +
-    'global.fabui.EditBox = createEditBoxFactory(global.fabui.editorDefinitions);\n' +
+    'global.fabui.FabGrid = createFabGridFactory(global.fabui.editorDefinitions, getConfig);\n' +
+    'global.fabui.EditBox = createEditBoxFactory(global.fabui.editorDefinitions, global.fabui.FabGrid);\n' +
   'global.fabui.Window = createWindowFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
   'global.fabui.Menu = createMenuFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
   'global.fabui.FileBox = createFileBoxFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.EditBox);\n' +
@@ -177,7 +184,6 @@ function createJavascriptBundle() {
     'global.fabui.Tooltip = createTooltipFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
     'global.fabui.Layout = createLayoutFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.Panel);\n' +
     'global.fabui.Messager = createMessagerFactory(global.fabui.Window, global.fabui.Button);\n' +
-    'global.fabui.FabGrid = createFabGridFactory(global.fabui.editorDefinitions, getConfig);\n' +
     'global.fabui.CellType = CellType;\n' +
     'global.fabui.pivot = {};\n' +
     'global.fabui.pivot.PivotAggregate = PivotAggregate;\n' +
@@ -246,6 +252,9 @@ function verifyBuildOutput() {
   const cssFile = path.join(distDir, 'fabui.css');
   const css = fs.readFileSync(cssFile, 'utf8');
   const javascript = fs.readFileSync(path.join(distDir, 'fabui.js'), 'utf8');
+  if (javascript.indexOf('global.fabui.Excel = createExcelNamespace()') < 0) {
+    throw new Error('FabUI core is missing Excel.');
+  }
   if (css.indexOf('theme/images/clear.png') < 0) {
     throw new Error('Filter clear icon is missing from the FabUI CSS bundle.');
   }
@@ -271,7 +280,7 @@ function verifyBuildOutput() {
   if (/\.fg-theme-[A-Za-z0-9-]+/.test(css)) {
     throw new Error('FabUI base CSS must use fixed selectors and contain only the Default theme.');
   }
-  if (javascript.indexOf('global.fabui.EditBox = createEditBoxFactory(global.fabui.editorDefinitions)') < 0) {
+  if (javascript.indexOf('global.fabui.EditBox = createEditBoxFactory(global.fabui.editorDefinitions, global.fabui.FabGrid)') < 0) {
     throw new Error('fabui.EditBox is missing from the JavaScript bundle.');
   }
   if (javascript.indexOf('global.fabui.FileBox = createFileBoxFactory') < 0) {

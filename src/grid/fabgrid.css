@@ -311,7 +311,8 @@
 }
 
 :root .fg-header-title-filterable.fg-header-title-compact {
-  padding-right: 20px;
+  /*2026.11.12 by codex, let narrow header labels extend beneath the clickable filter icon.*/
+  padding-right: 2px;
 }
 
 :root .fg-header-title-filterable.fg-header-title-compact .fg-filter-icon {
@@ -359,6 +360,8 @@
 :root .fg-header-label {
   flex: 0 1 auto;
   min-width: 0;
+  /*2026.10.14 modify by codex, preserve glyph descenders inside the clipped label.*/
+  padding: 2px 0;
   overflow: hidden;
   text-overflow: clip;
   text-align: left;
@@ -374,6 +377,28 @@
 
 :root .fg-header-align-right .fg-header-label {
   text-align: right;
+}
+
+/*2026.11.12 by codex, shrink the filter gap before allowing right-aligned labels to overlap it.*/
+:root .fg-header-align-right .fg-header-title-filterable.fg-header-title-compact .fg-header-label {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+:root .fg-header-align-right .fg-header-title-filterable.fg-header-title-compact::after {
+  content: "";
+  flex: 0 1 22px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+/*2026.11.12 by codex, align labels with the funnel hit area while retaining wider operator spacing.*/
+:root .fg-header-align-right .fg-header-title-filterable:not(.fg-header-title-compact):not(:has(.fg-filter-icon-active)) {
+  padding-right: 16px;
+}
+
+:root .fg-header-align-right .fg-header-title-filterable.fg-header-title-compact:not(:has(.fg-filter-icon-active))::after {
+  flex-basis: 18px;
 }
 
 :root .fg-header-align-center {
@@ -454,6 +479,26 @@
 :root .fg-header-search-icon:hover {
   background-color: #d7efff;
   opacity: 0.85;
+}
+
+/*2026.11.27 by codex, Match the combo clear trigger opacity and transparent background. */
+:root .fg-header-search-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  opacity: 0.6;
+}
+
+:root .fg-header-search-clear:hover,
+:root .fg-header-search-clear:active {
+  background-color: transparent;
+  opacity: 1;
+}
+
+/*2026.10.22 by codex, hidden clear buttons must not reserve space or receive pointer events.*/
+:root .fg-header-search-clear[hidden] {
+  display: none;
 }
 
 :root .fg-sort-wrap {
@@ -1578,10 +1623,11 @@
   resize: none;
 }
 
-:root .fg-editor-datebox,
-:root .fg-editor-combobox,
-:root .fg-editor-color,
-:root .fg-editor-with-icons {
+/*2026.10.30 by codex, Reserve overlay icon space only on actual Grid inputs, not addon-based EditBox controls. */
+:root .fg-editor.fg-editor-datebox,
+:root .fg-editor.fg-editor-combobox,
+:root .fg-editor.fg-editor-color,
+:root .fg-editor.fg-editor-with-icons {
   padding-right: 26px;
 }
 
@@ -1627,7 +1673,8 @@
   transition: opacity 120ms ease, background-color 120ms ease;
 }
 
-:root .fg-editor-trigger::before {
+/*2026.10.30 by codex, Preserve the shared ComboGrid clear glyph without raising reset specificity. */
+:root .fg-editor-trigger:where(:not(.fg-editor-trigger-combogrid-clear))::before {
   content: "";
 }
 
@@ -1639,6 +1686,17 @@
 :root .fg-editor-trigger:active {
   background-color: #bfe2fb;
   opacity: 1;
+}
+
+/*2026.11.27 by codex, Match the flat master-form clear icon without adding a trigger background. */
+:root .fg-editor-trigger-combo-clear {
+  background-color: transparent;
+  opacity: 0.6;
+}
+
+:root .fg-editor-trigger-combo-clear:hover,
+:root .fg-editor-trigger-combo-clear:active {
+  background-color: transparent;
 }
 
 :root .fg-editor-trigger-combobox,

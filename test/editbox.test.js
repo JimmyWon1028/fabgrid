@@ -35,7 +35,7 @@ var dateSource = readFileSync(
   'utf8'
 );
 var editBoxSource = readFileSync(
-  new URL('../src/editbox/editbox.js', import.meta.url),
+  new URL('../src/editbox/editbox-base.js', import.meta.url),
   'utf8'
 );
 var gridSource = readFileSync(
@@ -85,7 +85,8 @@ test('EditBox exposes one class with simplified editor type names', function() {
     'time',
     'date',
     'combo',
-    'color'
+    'color',
+    'combogrid'
   ]);
   assert.deepEqual(Object.keys(EditBox.locales), ['en']);
   assert.equal(EditBox.themes.length, 17);

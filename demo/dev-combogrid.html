@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ComboGrid source Demo</title>
+  <link rel="stylesheet" href="../src/fabui.css?v=20261030-combogrid-borders-v5">
+  <script src="./js/theme-loader.js?v=20260731-tree-icons-v1"></script>
+  <style>
+    body { margin: 24px; font: 14px sans-serif; }
+    main { max-width: 900px; margin: auto; }
+    .demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 0; }
+    #editor-grid { height: 220px; }
+    #result { white-space: pre-wrap; }
+    .scroll-area { height: 240px; overflow: auto; }
+    .scroll-content { min-height: 340px; padding: 14px; }
+  </style>
+</head>
+<body class="fg-theme-default">
+  <main>
+    <h1>ComboGrid 多欄下拉</h1>
+    <p>四欄資料只在此 Demo 定義。選取後只顯示及保存項目編號；×、Delete 或 Backspace 可留白。方向鍵預覽、Enter 確認，Escape 取消。</p>
+    <div class="demo-row"><label for="theme">主題</label><select id="theme"><option value="default" selected>Default</option><option value="mono">Mono</option></select></div>
+    <div class="scroll-area"><div class="scroll-content">
+      <div class="demo-row"><label for="item">項目</label><input id="item" name="item"></div>
+      <pre id="result"></pre>
+      <p>可捲動此區域，確認下拉位置跟隨輸入框。</p>
+    </div></div>
+    <div class="demo-row"><label for="legacy-combo">既有 ComboBox</label><input id="legacy-combo"></div>
+    <p>正式 ComboGrid cell editor：100px 欄寬，雙擊、Enter 或 F2 編輯，值為 010／040。</p>
+    <div id="combogrid-editor" style="height:260px"></div>
+    <pre id="editor-result"></pre>
+    <p>既有 Combo editor 回歸範例：</p>
+    <div id="editor-grid"></div>
+    <p id="keys">背景 keydown 次數：0</p>
+  </main>
+  <script type="module">
+    import fabui from '../src/fabui.js?v=20261030-combogrid-clear-state-v4';
+    var data = Array.from({ length: 80 }, function(_, i) {
+      return { item: String(i + 1).padStart(3, '0'), po: 'PO-2026-' + (1000 + i), ipn: 'IPN-' + (3000 + i), dateCode: '2644' };
+    });
+    var columns = [
+      { binding: 'item', header: '項目', width: 90 },
+      { binding: 'po', header: '採購單號', width: 180 },
+      { binding: 'ipn', header: 'IPN', width: 160 },
+      { binding: 'dateCode', header: 'DateCode', width: 120 }
+    ];
+    var select = document.getElementById('theme');
+    fabui.EditBox.themes.forEach(function(theme) { if (theme !== 'default' && theme !== 'mono') select.add(new Option(theme, theme)); });
+    select.value = new URLSearchParams(location.search).get('theme') || 'default';
+    var combo = new fabui.EditBox('#item', {
+      type: 'combogrid', data: data, columns: columns,
+      valueField: 'item', textField: 'item', width: 100, value: '010',
+      panelWidth: 570, panelHeight: 250,
+      onChange: update
+    });
+    function update() {
+      document.getElementById('result').textContent = JSON.stringify({ value: combo.getValue(), text: combo.getText() }, null, 2);
+    }
+    update();
+    new fabui.EditBox('#legacy-combo', { type: 'combo', data: data.slice(0, 5), valueField: 'item', textField: 'po' });
+    new fabui.FabGrid('#editor-grid', {
+      itemsSource: [{ item: '001' }, { item: '002' }],
+      columns: [{ binding: 'item', header: 'Combo editor', width: 260, editor: { type: 'combo', data: data.slice(0, 5).map(function(row) { return row.item; }) } }],
+      filterMode: false, allowEditing: true, editOnSelect: false
+    });
+    var choices = [
+      { item: '010', ordno: 'PO-1001', prdno: 'IPN-3001', dcno: '2644' },
+      { item: '040', ordno: 'PO-1002', prdno: 'IPN-3002', dcno: '2645' },
+      { item: '050', ordno: 'PO-1003', prdno: 'IPN-3003', dcno: '2646' }
+    ];
+    var detailRows = Array.from({ length: 100 }, function(_, i) { return { detailitem: i % 2 ? '040' : '010', note: 'Row ' + (i + 1) }; });
+    var cellGrid = new fabui.FabGrid('#combogrid-editor', {
+      itemsSource: detailRows, filterMode: false,
+      allowEditing: true, editOnSelect: false,
+      columns: [{
+        binding: 'detailitem', header: '明細項目', width: 100, isRequired: false,
+        editor: {
+          type: 'combogrid', valueField: 'item', textField: 'item', data: choices,
+          columns: [
+            { binding: 'item', header: '項目', width: 60 },
+            { binding: 'ordno', header: '採購單號', width: 160 },
+            { binding: 'prdno', header: 'IPN', width: 250 },
+            { binding: 'dcno', header: 'DateCode', width: 100 }
+          ],
+          panelWidth: 590, panelHeight: 180
+        }
+      }, { binding: 'note', header: '備註', width: 300 }],
+      cellEditEnded: function() {
+        document.getElementById('editor-result').textContent = JSON.stringify(detailRows.slice(0, 3), null, 2);
+      }
+    });
+    document.getElementById('editor-result').textContent = JSON.stringify(detailRows.slice(0, 3), null, 2);
+    window.comboGridCellDemo = cellGrid;
+    var keys = 0;
+    document.addEventListener('keydown', function() { document.getElementById('keys').textContent = '背景 keydown 次數：' + (++keys); });
+    window.comboGridDemo = combo;
+  </script>
+  <script type="module" src="./js/dev-controls.js?v=20260721-initial-filter-rules-v1"></script>
+</body>
+</html>

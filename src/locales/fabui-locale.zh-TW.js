@@ -403,6 +403,7 @@
     },
     filter: {
       openMenu: '開啟「{column}」篩選選單',
+      clearColumnSearch: '清除「{column}」搜尋條件',
       searchValues: '搜尋',
       selectAll: '全選',
       apply: '套用',

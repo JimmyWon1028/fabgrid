@@ -92,6 +92,104 @@ export function installFabGridView(FabGrid, context) {
     'box-sizing': true
   };
 
+  //2026.10.22 by codex, accept finite positive decimal star weights only.
+  function getStarColumnWeight(width) {
+    var match = typeof width === 'string' && /^\s*((?:\d+(?:\.\d*)?|\.\d+)?)\*\s*$/.exec(width);
+    var weight = match ? (match[1] ? Number(match[1]) : 1) : 0;
+    return isFinite(weight) && weight > 0 ? weight : 0;
+  }
+
+  //2026.10.22 by codex, resolve coupled scrollbar occupancy independently of stale content sizes.
+  function getStarSizingViewportWidth(grid, minimumContentWidth) {
+    var scroll = grid.bodyScroll;
+    var gutters;
+    var customGutter;
+    var width;
+    var height;
+    var contentHeight;
+    var vertical = false;
+    var horizontal = false;
+    var i;
+    if (!scroll) {
+      return 0;
+    }
+    if (grid.body) {
+      grid.syncHeaderLayout();
+      grid.body.style.bottom = grid.getPaginationHeight() + 'px';
+    }
+    width = toNumber(scroll.offsetWidth, scroll.clientWidth);
+    height = toNumber(scroll.offsetHeight, scroll.clientHeight);
+    gutters = grid.getNativeScrollbarGutters();
+    customGutter = grid.root ?
+      Math.max(0, parseFloat(window.getComputedStyle(grid.root).getPropertyValue('--fg-scrollbar-size')) || 0) : 0;
+    contentHeight = (grid.view || []).length * grid.options.rowHeight + grid.getFooterHeight();
+    for (i = 0; i < 3; i += 1) {
+      horizontal = minimumContentWidth > width - (vertical ? Math.max(gutters.width, customGutter) : 0);
+      vertical = contentHeight > height - (horizontal ? Math.max(gutters.height, customGutter) : 0);
+    }
+    return Math.max(0, width - (vertical ? Math.max(gutters.width, customGutter) : 0));
+  }
+
+  //2026.10.22 by codex, distribute remaining pixels while retaining star definitions and global limits.
+  function resolveStarColumnWidths(grid, columns) {
+    var stars = [];
+    var fixedWidth = 0;
+    var minimum = Math.ceil(grid.options.columnMinWidth);
+    var maximumWeight = 0;
+    var totalWeight = 0;
+    var remaining;
+    var weight;
+    var column;
+    var i;
+    var used = 0;
+    var cumulativeWeight = 0;
+    var boundary;
+    for (i = 0; i < columns.length; i += 1) {
+      column = columns[i];
+      weight = getStarColumnWeight(column.width);
+      if (weight) {
+        stars.push({ column: column, weight: weight, index: i });
+        maximumWeight = Math.max(maximumWeight, weight);
+        column._starSized = true;
+      } else {
+        if (column._starSized) {
+          column._width = Math.max(1, toNumber(column.width, grid.options.columnMinWidth));
+          column._starSized = false;
+        }
+        fixedWidth += column._width;
+      }
+    }
+    grid._hasStarColumns = stars.length > 0;
+    if (!stars.length) {
+      grid._starSizingLayoutPending = false;
+      return;
+    }
+    grid._starSizingLayoutPending = !grid.bodyScroll;
+    fixedWidth += grid.getFixedLeftWidth();
+    remaining = Math.max(minimum * stars.length, Math.floor(
+      getStarSizingViewportWidth(grid, fixedWidth + minimum * stars.length) - fixedWidth
+    ));
+    for (i = 0; i < stars.length; i += 1) {
+      stars[i].weight /= maximumWeight;
+      totalWeight += stars[i].weight;
+    }
+    stars.sort(function(a, b) { return a.weight - b.weight || a.index - b.index; });
+    for (i = 0; i < stars.length; i += 1) {
+      if (remaining * (stars[i].weight / totalWeight) >= minimum) {
+        break;
+      }
+      stars[i].column._width = minimum;
+      remaining -= minimum;
+      totalWeight -= stars[i].weight;
+    }
+    for (; i < stars.length; i += 1) {
+      cumulativeWeight += stars[i].weight;
+      boundary = i === stars.length - 1 ? remaining : Math.floor(remaining * (cumulativeWeight / totalWeight));
+      stars[i].column._width = boundary - used;
+      used = boundary;
+    }
+  }
+
   function captureCellInlineStyle(style) {
     var declarations = Object.create(null);
     var order = [];
@@ -317,9 +415,6 @@ export function installFabGridView(FabGrid, context) {
 
     for (i = 0; i < visibleColumns.length; i += 1) {
       visibleColumns[i]._viewIndex = i;
-      visibleColumns[i]._left = left;
-      this.columnOffsets.push(left);
-      left += visibleColumns[i]._width;
     }
 
     this._visibleColumnHeaderDepth = 1;
@@ -347,6 +442,12 @@ export function installFabGridView(FabGrid, context) {
       }
     }
 
+    resolveStarColumnWidths(this, visibleColumns);
+    for (i = 0; i < visibleColumns.length; i += 1) {
+      visibleColumns[i]._left = left;
+      this.columnOffsets.push(left);
+      left += visibleColumns[i]._width;
+    }
     this.totalWidth = left;
     this.scrollableColumnEnd = Math.max(frozenCount, visibleColumns.length - frozenRightCount);
     this.frozenWidth = frozenCount > 0 ? visibleColumns[frozenCount - 1]._left + visibleColumns[frozenCount - 1]._width : 0;
@@ -964,9 +1065,12 @@ export function installFabGridView(FabGrid, context) {
     if (this.emit('updatingView', {}) === false) {
       return false;
     }
+    if (this._starSizingLayoutPending) {
+      skipLayout = false;
+    }
     if (skipLayout === true) {
       this._layoutReadyForRender = false;
-    } else if (this._layoutReadyForRender) {
+    } else if (this._layoutReadyForRender && !this._starSizingLayoutPending) {
       this._layoutReadyForRender = false;
     } else {
       if (this.updateLayout() === false) {
@@ -2365,11 +2469,19 @@ export function installFabGridView(FabGrid, context) {
     var button;
     var icon;
     var i;
-    if (!iconConfigs || !iconConfigs.length) {
-      return;
-    }
+    iconConfigs = iconConfigs || [];
     host = document.createElement('span');
     host.className = 'fg-header-search-icons';
+    //2026.10.22 by codex, keep the built-in clear action independent of custom icon indexes.
+    button = document.createElement('button');
+    button.type = 'button';
+    button.tabIndex = -1;
+    button.className = 'fg-header-search-icon fg-header-search-clear icon-search-clear';
+    button.setAttribute('data-col', column._viewIndex);
+    button.setAttribute('aria-label', this.getText('filter.clearColumnSearch', { column: this.getHeaderCellText(column) }));
+    button.title = button.getAttribute('aria-label');
+    button.style.width = '22px';
+    host.appendChild(button);
     for (i = 0; i < iconConfigs.length; i += 1) {
       icon = iconConfigs[i];
       button = document.createElement('button');
@@ -2384,6 +2496,25 @@ export function installFabGridView(FabGrid, context) {
       host.appendChild(button);
     }
     search.appendChild(host);
+    this.updateHeaderSearchClearButton(search.querySelector('.fg-header-search-input'));
+  };
+
+  //2026.10.22 by codex, update clear visibility and padding without rebuilding the search input.
+  FabGrid.prototype.updateHeaderSearchClearButton = function(input) {
+    var search = input && input.parentElement;
+    var button = search && search.querySelector('.fg-header-search-clear');
+    var column;
+    var icons;
+    var visible;
+    if (!button) {
+      return;
+    }
+    column = this.visibleColumns[toNumber(input.getAttribute('data-col'), -1)];
+    icons = getColumnSearchIconConfigs(column);
+    visible = input.value !== '';
+    button.hidden = !visible;
+    input.style.paddingRight = icons.length || visible ?
+      (getIconConfigWidth(icons, 22) + (visible ? 22 : 0) + 7) + 'px' : '';
   };
 
   FabGrid.prototype.getColumnSearchValue = function(column) {
@@ -2854,7 +2985,7 @@ export function installFabGridView(FabGrid, context) {
       text = column.aggregate ? this.formatAggregateValue(value, column, item.items) : '';
       return text == null ? '' : String(text);
     }
-    if (editorConfig.type === 'combo') {
+    if (editorConfig.type === 'combo' || editorConfig.type === 'combogrid') {
       text = getComboboxTextByValue(value, editorConfig);
     }
     if (column.dataType === 'number') {

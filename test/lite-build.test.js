@@ -19,7 +19,6 @@ const excludedApis = [
   'CheckBox',
   'CheckGroup',
   'Diagram',
-  'EditBox',
   'FileBox',
   'Form',
   'Layout',
@@ -45,6 +44,13 @@ test('FabUI Lite browser bundle publishes FabGrid with TreeGrid, Pivot, Chart an
   vm.runInContext(source, context);
 
   assert.equal(typeof context.fabui.FabGrid, 'function');
+  assert.equal(typeof context.fabui.FabGrid.prototype.showComboGridPanel, 'function');
+  assert.equal(typeof context.fabui.FabGrid.prototype.handleComboGridKeyDown, 'function');
+  assert.equal(typeof context.fabui.FabGrid.prototype.disposeComboGridPopup, 'function');
+  assert.equal(typeof context.fabui.EditBox, 'function');
+  assert.deepEqual(Array.from(context.fabui.EditBox.editorTypes), ['text', 'combo', 'combogrid']);
+  assert.equal(context.fabui.ComboBox, undefined);
+  assert.equal(context.fabui.ComboGrid, undefined);
   assert.equal(typeof context.fabui.Excel.getBlob, 'function');
   assert.equal(typeof context.fabui.Excel.export, 'function');
   assert.equal(typeof context.fabui.chart, 'object');
@@ -76,11 +82,14 @@ test('FabUI Lite CSS excludes unrelated component styles', function() {
   const css = fs.readFileSync(getLiteOutputPath('css'), 'utf8');
 
   assert.match(css, /\.fg-root/);
+  assert.match(css, /\.fui-textbox-text/);
+  assert.match(css, /\.fui-combobox-panel/);
+  assert.match(css, /\.fui-combogrid-panel/);
   assert.match(css, /\.fg-pivot-workspace/);
   assert.match(css, /\.fui-chart/);
   assert.doesNotMatch(css, /\.fui-diagram/);
-  assert.doesNotMatch(css, /\.fui-window/);
+  assert.doesNotMatch(css, /:root \.fui-window\s*\{/);
   assert.doesNotMatch(css, /\.fui-menu(?:\s|\{|\.)/);
   assert.doesNotMatch(css, /\.fui-button(?:\s|\{|\.)/);
-  assert.doesNotMatch(css, /\.fui-tabs/);
+  assert.doesNotMatch(css, /:root \.fui-tabs\s*\{/);
 });

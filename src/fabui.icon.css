@@ -82,6 +82,13 @@
   background: url('theme/images/clear.png') no-repeat center center;
 }
 
+/*2026.11.27 by codex, Share one flat eight-pixel gray cross across combo editors and Search Row inputs. */
+:root .icon-clear-combo,
+:root .icon-search-clear {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 1l6 6M7 1L1 7' fill='none' stroke='%23999' stroke-width='1.2'/%3E%3C/svg%3E");
+  background-size: 8px 8px;
+}
+
 :root .icon-drag-vertical {
   background:
     repeating-linear-gradient(

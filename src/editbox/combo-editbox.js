@@ -1,13 +1,14 @@
-import { ComboPopup } from './combo-popup.js?v=20261001-combo-hotkeys-v1';
+import { ComboPopup } from './combo-popup.js?v=20261001-combo-hotkeys-v2';
 import { normalizeEditorIconDescriptors } from './editor-icons.js?v=20260718-editor-icons-v1';
 
-export function createComboBoxFactory(TextBox, editorDefinitions) {
+export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
   'use strict';
 
   if (typeof TextBox !== 'function') {
     throw new Error('fabui.ComboBox requires fabui.TextBox.');
   }
 
+  Popup = Popup || ComboPopup;
   editorDefinitions = editorDefinitions || {};
   var editorDefinition = editorDefinitions.combo || editorDefinitions.combobox || null;
 
@@ -226,7 +227,7 @@ export function createComboBoxFactory(TextBox, editorDefinitions) {
     this._field = this._editor.closest('.fui-textbox-field');
     this._shell = this._editor.closest('.fui-textbox');
     this._trigger = this._options.hasDownArrow ? this._textbox.getIcon(icons.length - 1) : null;
-    this._comboPopup = new ComboPopup({
+    this._comboPopup = new Popup({
       anchor: this._shell,
       openClassHost: this._shell,
       ariaLabel: this._options.openListText,

@@ -207,6 +207,32 @@ test('Excel cell XML preserves numeric, boolean and text types', function() {
   assert.match(createExcelCell(4, 3, '<text>', 'string', 0), /&lt;text&gt;/);
 });
 
+test('XLSX cells escape illegal XML controls while preserving whitespace and Unicode', function() {
+  function TestGrid() {}
+  installFabGridExport(TestGrid, {
+    getByBinding: function(item, binding) { return item[binding]; }
+  });
+  var value = 'before\u0008after\u0001\tline\nnext\r中文😀 & <text>';
+  var files = createXlsxFiles([{ binding: 'rem', header: 'rem', width: 120 }], [{ rem: value }], {});
+  var xml = files.find(function(file) { return file.name === 'xl/worksheets/sheet1.xml'; }).content;
+
+  assert.doesNotMatch(xml, /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+  assert.ok(xml.indexOf('before_x0008_after_x0001_\tline\nnext\r中文😀 &amp; &lt;text&gt;') >= 0);
+  assert.equal(value.charCodeAt(6), 8);
+});
+
+test('XLSX cells preserve literal SpreadsheetML escape sequences', function() {
+  var xml = createExcelCell(2, 1, '_x0008_ _x0041_ _Xabcd_', 'string', 0);
+
+  assert.match(xml, /_x005F_x0008_ _x005F_x0041_ _x005F_Xabcd_/);
+});
+
+test('XLSX cells escape invalid Unicode code units without changing valid surrogate pairs', function() {
+  var xml = createExcelCell(2, 1, '\u0000\u000b\u000c\u001f\ufffe\uffff\ud800-\udfff😀', 'string', 0);
+
+  assert.match(xml, /_x0000__x000B__x000C__x001F__xFFFE__xFFFF__xD800_-_xDFFF_😀/);
+});
+
 test('XLSX numeric columns retain the Grid thousands separator format', function() {
   function TestGrid() {}
   installFabGridExport(TestGrid, {

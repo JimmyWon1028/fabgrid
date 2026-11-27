@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>ComboGrid browser checks</title></head>
+<body>
+  <form id="form"><input id="combo" name="chosen"><input id="legacy"></form>
+  <div id="editor-grid" style="height:180px;width:600px"></div>
+  <div id="outside">Outside</div>
+  <pre id="result">Running</pre>
+  <script type="module">
+    var checks = [];
+    var mode = new URLSearchParams(location.search).get('mode') || 'source';
+    function check(name, condition) {
+      if (!condition) throw new Error(name);
+      checks.push(name);
+    }
+    //2026.10.30 by codex, Compare actual borders with a regular FabGrid under the same external theme.
+    function sameBorders(first, second) {
+      var a = getComputedStyle(first);
+      var b = getComputedStyle(second);
+      return ['Top', 'Right', 'Bottom', 'Left'].every(function(side) {
+        return ['Style', 'Width', 'Color'].every(function(part) {
+          var key = 'border' + side + part;
+          return a[key] === b[key];
+        });
+      });
+    }
+    function settle() { return new Promise(function(resolve) { setTimeout(resolve, 60); }); }
+    function key(target, value, extra) {
+      var event = new KeyboardEvent('keydown', Object.assign({ key: value, bubbles: true, cancelable: true }, extra));
+      target.dispatchEvent(event);
+      return event;
+    }
+    try {
+      var css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = mode === 'source' ? '../src/fabui.css' : '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.css';
+      document.head.appendChild(css);
+      await new Promise(function(resolve, reject) { css.onload = resolve; css.onerror = reject; });
+      var fabui;
+      if (mode === 'source') {
+        fabui = (await import('../src/fabui.js')).default;
+      } else {
+        var script = document.createElement('script');
+        script.src = '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.js';
+        document.head.appendChild(script);
+        await new Promise(function(resolve, reject) { script.onload = resolve; script.onerror = reject; });
+        fabui = window.fabui;
+      }
+      var data = Array.from({ length: 100 }, function(_, i) { return { id: String(i), name: 'Item ' + i, code: 'Code ' + i, date: '2644', disabled: i === 1 }; });
+      var columns = [
+        { binding: 'id', header: 'Item', width: 100 },
+        { binding: 'name', header: 'Order', width: 180 },
+        { binding: 'code', header: 'IPN', width: 160 },
+        { binding: 'date', header: 'DateCode', width: 140 }
+      ];
+      var combo = new fabui.EditBox('#combo', {
+        type: 'combogrid', data: data, columns: columns,
+        valueField: 'id', textField: 'name', value: '0',
+        panelWidth: 610, panelHeight: 230
+      });
+      var control = combo._control;
+      var popup = control._comboPopup;
+      combo.focus().showPanel();
+      await settle();
+      check('uses FabGrid with four headers and virtualized rows', popup.grid instanceof fabui.FabGrid && popup.grid.root.querySelectorAll('.fg-header-cell').length === 4 && popup.grid.root.querySelectorAll('.fg-cell').length < 400);
+      check('dropdown trigger follows the clear icon at the right edge', control._trigger === control._trigger.parentNode.lastElementChild);
+      check('valueField differs from displayed textField', combo.getValue() === '0' && combo.getText() === 'Item 0' && new FormData(document.getElementById('form')).get('chosen') === '0');
+      var backgroundKeys = 0;
+      var background = function() { backgroundKeys += 1; };
+      document.getElementById('form').addEventListener('keydown', background);
+      document.addEventListener('keydown', background);
+      key(combo.textbox(), 'ArrowDown');
+      check('arrow skips disabled and only previews', popup.activeIndex === 2 && combo.getValue() === '0');
+      key(combo.textbox(), 'Escape');
+      check('Escape cancels without changing value or text', !popup.visible && combo.getValue() === '0' && combo.getText() === 'Item 0');
+      key(control._trigger, 'a');
+      check('dropdown keys and trigger keys do not reach background form or document', backgroundKeys === 0);
+      key(combo.textbox(), 'F4');
+      key(combo.textbox(), 'ArrowDown');
+      key(combo.textbox(), 'Enter');
+      check('Enter confirms preview and closes', combo.getValue() === '2' && combo.getText() === 'Item 2' && !popup.visible);
+      combo.focus().showPanel();
+      await settle();
+      var cell = popup.grid.root.querySelector('.fg-cell[data-row="3"][data-col="2"]');
+      cell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      check('clicking any data column chooses the record', combo.getValue() === '3' && combo.getText() === 'Item 3' && !popup.visible);
+      combo.focus().showPanel();
+      key(popup.grid.root, 'End');
+      check('panel keyboard navigation scrolls last row into view', popup.activeIndex === 99 && popup.grid.bodyScroll.scrollTop > 0 && combo.getValue() === '3');
+      key(popup.grid.root, 'Escape');
+      check('panel Escape preserves committed value', !popup.visible && combo.getValue() === '3' && backgroundKeys === 0);
+      combo.focus().showPanel();
+      var internal = popup.grid.root;
+      internal.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      check('inside pointer does not close popup', popup.visible);
+      document.getElementById('outside').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      check('outside pointer closes without committing', !popup.visible && combo.getValue() === '3' && !popup._openEventsBound);
+      combo.focus().showPanel();
+      var legacy = new fabui.EditBox('#legacy', { type: 'combo', data: [{ value: 'a', text: 'Alpha' }, { value: 'b', text: 'Beta' }], value: 'a' });
+      legacy.showPanel();
+      check('opening existing ComboBox closes ComboGrid', !popup.visible && legacy._control._panelVisible);
+      key(legacy.textbox(), 'ArrowDown');
+      key(legacy.textbox(), 'Enter');
+      check('existing ComboBox still maps selection', legacy.getValue() === 'b' && legacy.getText() === 'Beta');
+      combo.setValues(['4', '5']);
+      check('single selection keeps only first value', combo.getValue() === '4' && combo.getValues().length === 1);
+      combo.clear();
+      check('clear retains blank value and text', combo.getValue() === '' && combo.getText() === '');
+      combo.setValue('6');
+      combo.getIcon(1).click();
+      check('clear icon updates source value', combo.getValue() === '' && combo.getText() === '' && document.getElementById('combo').value === '');
+      combo.setValue('7');
+      key(combo.textbox(), 'Delete');
+      check('Delete clears selection', combo.getValue() === '');
+      combo.setText('Item 8');
+      check('setText resolves display text to valueField', combo.getValue() === '8');
+      combo.loadData([{ id: 'X', name: 'Replacement', code: 'C', date: 'D' }]);
+      combo.setValue('X').showPanel();
+      check('loadData updates embedded Grid and selected label', popup.grid.view.length === 1 && combo.getText() === 'Replacement');
+      combo.loadData([]).showPanel();
+      key(combo.textbox(), 'ArrowDown');
+      key(combo.textbox(), 'Enter');
+      check('empty data remains blank and does not throw', combo.getValue() === '' && combo.getText() === '');
+      combo.loadData(data).setValue('0').showPanel();
+      await settle();
+      var grid = new fabui.FabGrid('#editor-grid', {
+        itemsSource: [{ choice: 'a' }], filterMode: false, allowEditing: true,
+        columns: [{ binding: 'choice', width: 180, editor: { type: 'combo', data: ['a', 'b', 'c'] } }]
+      });
+      grid.select(0, 0);
+      grid.startEditing(0, 0);
+      grid.showComboboxPanel(true);
+      check('Grid combo editor and ComboGrid share popup exclusivity', !popup.visible);
+      key(grid.editor, 'ArrowDown');
+      key(grid.editor, 'Enter');
+      check('Grid combo editor still commits through shared popup', grid.editor.value === 'b');
+      grid.finishEditing(true);
+      check('Grid combo editor writes selected value', grid.getCellData(0, 0) === 'b');
+      combo.focus().showPanel();
+      var styleNames = [];
+      for (var theme of fabui.EditBox.themes) {
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = '../src/theme/fabgrid.' + theme + '.css';
+        document.head.appendChild(link);
+        await new Promise(function(resolve, reject) { link.onload = resolve; link.onerror = reject; });
+        var bodyCell = popup.grid.root.querySelector('.fg-cell');
+        var header = popup.grid.root.querySelector('.fg-header-cell');
+        var bodyStyle = getComputedStyle(bodyCell);
+        check(theme + ' standalone dropdown body borders match FabGrid', sameBorders(bodyCell, grid.root.querySelector('.fg-cell')));
+        check(theme + ' standalone dropdown header borders match FabGrid', sameBorders(header, grid.root.querySelector('.fg-header-cell')) && sameBorders(popup.grid.root.querySelector('.fg-header'), grid.root.querySelector('.fg-header')));
+        check(theme + ' standalone dropdown frame matches FabGrid without a second frame', sameBorders(popup.grid.root, grid.root) && getComputedStyle(popup.panel).borderTopWidth === '0px');
+        styleNames.push(bodyStyle.borderRightColor);
+        link.remove();
+      }
+      check('separator colors follow external themes', new Set(styleNames).size > 2);
+      var shell = control._shell;
+      shell.style.position = 'fixed';
+      shell.style.right = '2px';
+      shell.style.bottom = '4px';
+      shell.style.zIndex = '150000';
+      popup.position();
+      var panelRect = popup.panel.getBoundingClientRect();
+      var shellRect = shell.getBoundingClientRect();
+      check('popup flips above and stays inside viewport', panelRect.bottom <= shellRect.top + 1 && panelRect.left >= 0 && panelRect.right <= innerWidth && panelRect.top >= 0);
+      check('popup stacking exceeds host window', Number(popup.panel.style.zIndex) > 150000);
+      var oldTop = panelRect.top;
+      shell.style.bottom = '40px';
+      window.dispatchEvent(new Event('scroll'));
+      check('scroll event repositions popup', popup.panel.getBoundingClientRect().top !== oldTop);
+      combo.options().panelHeight = 2000;
+      combo.options().panelWidth = 2000;
+      combo.hidePanel().showPanel();
+      panelRect = popup.panel.getBoundingClientRect();
+      check('oversized popup clamps both dimensions', panelRect.height <= innerHeight && panelRect.width <= innerWidth && panelRect.bottom <= innerHeight);
+      combo.disable().showPanel();
+      check('disabled cannot open dropdown', !popup.visible);
+      combo.enable().readonly(true).showPanel();
+      check('readonly cannot open dropdown', !popup.visible);
+      combo.readonly(false).showPanel();
+      combo.readonly(true);
+      check('switching to readonly closes an open dropdown', !popup.visible);
+      combo.readonly(false).showPanel();
+      var panel = combo.panel();
+      var embeddedRoot = popup.grid.root;
+      combo.destroy();
+      check('destroy removes portal, grid and open listeners', !panel.isConnected && !embeddedRoot.isConnected && !popup._openEventsBound && popup.destroyed && !fabui.EditBox.getControl('#combo'));
+      combo.destroy();
+      check('destroy is idempotent', true);
+      grid.dispose();
+      legacy.destroy();
+      document.getElementById('result').textContent = JSON.stringify({ passed: true, mode: mode, checks: checks });
+    } catch (error) {
+      document.getElementById('result').textContent = JSON.stringify({ passed: false, mode: mode, checks: checks, error: error.stack || String(error) });
+    }
+  </script>
+</body>
+</html>

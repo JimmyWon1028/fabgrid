@@ -3099,6 +3099,75 @@ test('Search Row filter changes request background remote loading', function() {
   assert.deepEqual(loadOptions, { background: true });
 });
 
+test('remote reload keeps the viewport but a new load still resets vertical scroll', async function() {
+  var FabGrid = createFabGridFactory({});
+  var grid = Object.create(FabGrid.prototype);
+  var loadOptionsSeen = [];
+  grid.options = {
+    remote: true, observeItemsSource: false, pageNumber: 1, pageSize: 50,
+    loader: function() { return { rows: [{ id: 1 }], total: 1 }; }
+  };
+  grid.source = [{ id: 1 }];
+  grid.view = grid.source;
+  grid._remoteLoadSeq = 0;
+  grid.bodyScroll = { scrollTop: 1084, scrollLeft: 72 };
+  grid.captureSelectedRowChangeState = function() { return null; };
+  grid.applyView = function() { this.view = this.source.slice(); };
+  grid.emit = function() { return true; };
+  grid.raiseSelectedRowChanged = function() {};
+  grid.refresh = function() {};
+  grid.getRemoteSortParams = function() { return {}; };
+  grid.getRemoteFilterParams = function() { return {}; };
+  grid.setRemoteLoading = function() {};
+  grid.loadRemoteData = function(data, options) {
+    loadOptionsSeen.push(options);
+    FabGrid.prototype.loadRemoteData.call(this, data, options);
+  };
+
+  assert.equal(await grid.reload(), true);
+  assert.deepEqual(loadOptionsSeen[0], { preserveScroll: true });
+  assert.equal(grid.bodyScroll.scrollTop, 1084);
+  assert.equal(grid.bodyScroll.scrollLeft, 72);
+  assert.equal(await grid.load(), true);
+  assert.equal(loadOptionsSeen[1], undefined);
+  assert.equal(grid.bodyScroll.scrollTop, 0);
+  assert.equal(grid.bodyScroll.scrollLeft, 72);
+});
+
+test('reloading after deletion selects the next row, previous last row, or no row', function() {
+  var FabGrid = createFabGridFactory({});
+  [
+    { rows: [{ id: 1 }, { id: 3 }], selectedIndex: 1, expectedIndex: 1, expectedId: 3 },
+    { rows: [{ id: 1 }], selectedIndex: 1, expectedIndex: 0, expectedId: 1 },
+    { rows: [], selectedIndex: 0, expectedIndex: 0, expectedId: null }
+  ].forEach(function(scenario) {
+    var grid = Object.create(FabGrid.prototype);
+    grid.options = { observeItemsSource: false, multiSelectRows: false };
+    grid.source = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    grid.view = grid.source;
+    grid.selection = { row: scenario.selectedIndex, col: 0 };
+    grid.rowSelection = scenario.selectedIndex;
+    grid.visibleColumns = [{}];
+    grid.bodyScroll = { scrollTop: 1084, scrollLeft: 72 };
+    grid.captureSelectedRowChangeState = function() { return null; };
+    grid.isCellRangeSelectionMode = function() { return false; };
+    grid.applyView = function() {
+      this.view = this.source.slice();
+      this.clampSelection();
+    };
+    grid.emit = function() { return true; };
+    grid.raiseSelectedRowChanged = function() {};
+    grid.refresh = function() {};
+
+    grid.loadRemoteData({ rows: scenario.rows, total: scenario.rows.length }, { preserveScroll: true });
+    assert.equal(grid.selection.row, scenario.expectedIndex);
+    assert.equal(grid.view[grid.selection.row] ? grid.view[grid.selection.row].id : null, scenario.expectedId);
+    assert.equal(grid.rowSelection, scenario.rows.length ? scenario.expectedIndex : null);
+    assert.equal(grid.bodyScroll.scrollTop, 1084);
+    assert.equal(grid.bodyScroll.scrollLeft, 72);
+  });
+});
+
 test('a newer background Search Row load abandons an unresolved custom loader result', async function() {
   var FabGrid = createFabGridFactory({});
   var grid = Object.create(FabGrid.prototype);
@@ -4278,6 +4347,129 @@ test('clicking a multi-select checkbox preserves the active cell', function() {
   });
 });
 
+//2026.10.07 modify by codex, verify cell-click selection independently from checked-row state.
+function createCellClickSelectionGrid(options) {
+  var FabGrid = createFabGridFactory({});
+  var grid = Object.create(FabGrid.prototype);
+  var root = createFakeElement(['fg-root']);
+  root.className = 'fg-root';
+  root.ownerDocument = {};
+  root.focus = function() {};
+  grid.root = root;
+  grid.options = Object.assign({ multiSelectRows: true, allowEditing: false }, options);
+  grid.view = [{ id: 1 }, { id: 2 }];
+  grid.columns = [{ binding: 'id', _index: 0 }];
+  grid.visibleColumns = grid.columns;
+  grid.selection = { row: 0, col: 0 };
+  grid.selectionAnchor = { row: 0, col: 0 };
+  grid.rowSelection = 0;
+  grid.selectedRowMap = { 0: true };
+  grid.selectedItemRefs = [grid.view[0]];
+  grid._selectedItemSet = new WeakSet(grid.selectedItemRefs);
+  grid.isRowGroup = function() { return false; };
+  grid.isRowGroupFooter = function() { return false; };
+  grid.cancelEditingForSelection = function() {};
+  grid.render = function() {};
+  grid._scrollVisibleIntoView = function() {};
+  grid.receivedEvents = [];
+  grid.emit = function(name, args) {
+    this.receivedEvents.push({ name: name, args: args });
+    return !(name === 'selectionChanging' && this.cancelSelection);
+  };
+  grid.clickTarget = function(className, row, detail) {
+    var target = createFakeElement([className], { 'data-row': row, 'data-col': 0 });
+    target.className = className;
+    target.parentElement = root;
+    target.parentNode = root;
+    return {
+      target: target,
+      detail: detail || 1,
+      preventDefault: function() {},
+      stopPropagation: function() {}
+    };
+  };
+  return grid;
+}
+
+test('selectRowOnCellClick defaults to enabled and can change at runtime', function() {
+  var grid = createCellClickSelectionGrid();
+  assert.equal(grid.selectRowOnCellClick, true);
+  grid.handleClick(grid.clickTarget('fg-cell', 0));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), []);
+  grid.handleClick(grid.clickTarget('fg-cell', 0));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+
+  grid.selectRowOnCellClick = false;
+  grid.handleClick(grid.clickTarget('fg-cell', 1));
+  assert.deepEqual(grid.selection, { row: 1, col: 0 });
+  assert.deepEqual(grid.selectedItems, [grid.view[0]]);
+  grid.handleClick(grid.clickTarget('fg-cell', 0));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+
+  grid.selectRowOnCellClick = true;
+  grid.handleClick(grid.clickTarget('fg-cell', 1));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0, 1]);
+});
+
+test('disabled cell-click row selection preserves checkbox toggling and cancelable cell navigation', function() {
+  var grid = createCellClickSelectionGrid({ selectRowOnCellClick: false });
+  grid.handleClick(grid.clickTarget('fg-cell', 1));
+  assert.deepEqual(grid.receivedEvents.map(function(e) { return e.name; }), [
+    'selectionChanging', 'selectionChanged'
+  ]);
+  assert.equal(grid.receivedEvents[0].args.changedRow, null);
+  assert.equal(grid.receivedEvents[0].args.selected, null);
+  grid.cancelSelection = true;
+  grid.handleClick(grid.clickTarget('fg-cell', 0));
+  assert.deepEqual(grid.selection, { row: 1, col: 0 });
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+  grid.cancelSelection = false;
+  grid.handleClick(grid.clickTarget('fg-selection-check', 1));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0, 1]);
+  assert.deepEqual(grid.selection, { row: 1, col: 0 });
+  grid.handleClick(grid.clickTarget('fg-selection-check', 1));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+});
+
+test('cell-click row selection switch preserves single selection and CellRange behavior', function() {
+  var single = createCellClickSelectionGrid({ multiSelectRows: false, selectRowOnCellClick: false });
+  single.handleClick(single.clickTarget('fg-cell', 1));
+  assert.deepEqual(single.selectedRows.map(function(row) { return row.index; }), [1]);
+  var range = createCellClickSelectionGrid({ selectionMode: 'CellRange' });
+  range.handleClick(range.clickTarget('fg-cell', 1));
+  assert.deepEqual(range.selection, { row: 1, col: 0 });
+  assert.deepEqual(range.selectedRows.map(function(row) { return row.index; }), [0]);
+});
+
+test('frozen-pane taps respect disabled cell-click row selection while selection-pane taps still toggle', function() {
+  var grid = createCellClickSelectionGrid({ selectRowOnCellClick: false });
+  grid.selectFixedPaneTouchRow(1, 0, 'cell');
+  assert.deepEqual(grid.selection, { row: 1, col: 0 });
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+  grid.selectFixedPaneTouchRow(0, 0, 'cell');
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+  grid.selectFixedPaneTouchRow(1, 0, 'selection');
+  assert.deepEqual(grid.selection, { row: 0, col: 0 });
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0, 1]);
+});
+
+test('click-triggered editing does not select a row when cell-click selection is disabled', function() {
+  var grid = createCellClickSelectionGrid({ selectRowOnCellClick: false, allowEditing: true, editOnSelect: true });
+  var editingCalls = [];
+  grid._startEditingVisible = function(row, col, options) {
+    editingCalls.push({ row: row, col: col, options: options });
+    return true;
+  };
+  grid.handleClick(grid.clickTarget('fg-cell', 1));
+  assert.deepEqual(grid.selectedRows.map(function(row) { return row.index; }), [0]);
+  assert.deepEqual(grid.selection, { row: 1, col: 0 });
+  grid.handleDblClick(grid.clickTarget('fg-cell', 1));
+  assert.equal(editingCalls.length, 2);
+  editingCalls.forEach(function(call) {
+    assert.deepEqual(call, { row: 1, col: 0, options: { selectRow: false } });
+  });
+});
+
 test('clicking select all suppresses a single-row selection change', function() {
   var FabGrid = createFabGridFactory({});
   var grid = Object.create(FabGrid.prototype);
@@ -5245,6 +5437,125 @@ test('Column multiLine uses a textarea only for the text editor', function() {
   });
   assert.equal(grid.editor.tagName, 'INPUT');
   assert.doesNotMatch(grid.editor.className, /fg-editor-multiline/);
+});
+
+//2026.10.07 modify by codex, cover selection-only combo editors and shared editor reuse.
+function createComboTextEditingGrid(editorConfig) {
+  var FabGrid = createFabGridFactory(createEditorDefinitions());
+  var grid = Object.create(FabGrid.prototype);
+  grid.visibleColumns = [{ binding: 'kind', editor: editorConfig }];
+  grid.editing = { row: 0, col: 0, original: 'A', comboboxValue: 'A' };
+  grid.editor = {
+    tagName: 'INPUT',
+    value: 'Alpha',
+    style: {},
+    setAttribute: function() {},
+    removeAttribute: function() {},
+    focus: function() {}
+  };
+  grid.editorIconHost = { style: {}, querySelector: function() { return null; } };
+  grid.renderEditorIcons = function() {};
+  grid.hideDateboxPanel = function() {};
+  grid.hideComboboxPanel = function() {};
+  grid.hideColorPanel = function() {};
+  grid.configureEditor(grid.visibleColumns[0]);
+  return grid;
+}
+
+test('Combo editor text remains editable by default and resets readonly when switching columns', function() {
+  var grid = createComboTextEditingGrid('combo');
+  assert.equal(grid.editor.readOnly, false);
+  grid.configureEditor({ editor: { type: 'combo', editable: false } });
+  assert.equal(grid.editor.readOnly, true);
+  grid.configureEditor({ editor: { type: 'combo', editable: true } });
+  assert.equal(grid.editor.readOnly, false);
+  grid.configureEditor({ editor: { type: 'combo', options: { editable: false } } });
+  assert.equal(grid.editor.readOnly, true);
+  grid.configureEditor({ editor: 'text' });
+  assert.equal(grid.editor.readOnly, false);
+});
+
+test('selection-only Combo blocks text replacement, deletion, paste, cut and composition beforeinput', function() {
+  var grid = createComboTextEditingGrid({ type: 'combo', editable: false });
+  assert.equal(grid.shouldBlockEditorKey({ key: 'x' }), true);
+  assert.equal(grid.shouldBlockEditorKey({ key: 'c', ctrlKey: true }), false);
+  ['Backspace', 'Delete'].forEach(function(key) {
+    var prevented = false;
+    assert.equal(grid.handleMaskedEditorDelete({
+      key: key,
+      preventDefault: function() { prevented = true; }
+    }), true);
+    assert.equal(prevented, true);
+    assert.equal(grid.editor.value, 'Alpha');
+  });
+  [
+    { inputType: 'insertText', data: 'x' },
+    { inputType: 'insertFromPaste', data: 'pasted' },
+    { inputType: 'deleteByCut', data: null },
+    { inputType: 'deleteContentBackward', data: null },
+    { inputType: 'insertCompositionText', data: '中', isComposing: true }
+  ].forEach(function(event) {
+    var prevented = false;
+    event.preventDefault = function() { prevented = true; };
+    grid.handleEditorBeforeInput(event);
+    assert.equal(prevented, true);
+    assert.equal(grid.editor.value, 'Alpha');
+  });
+  grid.visibleColumns[0].editor.editable = true;
+  assert.equal(grid.shouldBlockEditorKey({ key: 'x' }), false);
+  var prevented = false;
+  grid.handleEditorBeforeInput({ data: 'x', preventDefault: function() { prevented = true; } });
+  assert.equal(prevented, false);
+});
+
+test('selection-only Combo still accepts a dropdown value and returns its underlying value', function() {
+  var grid = createComboTextEditingGrid({
+    type: 'combo', editable: false, valueField: 'value', textField: 'text',
+    data: [{ value: 'A', text: 'Alpha' }, { value: 'B', text: 'Beta' }]
+  });
+  grid.comboboxItems = grid.editorConfig.options.data;
+  grid.selectComboboxOption(1);
+  assert.equal(grid.editor.readOnly, true);
+  assert.equal(grid.editor.value, 'Beta');
+  assert.equal(grid.editing.comboboxValue, 'B');
+  assert.equal(grid.getEditorValue(), 'B');
+});
+
+test('Combo clear changes only the pending value and clears the selected key', function() {
+  var source = { kind: 'A' };
+  var grid = createComboTextEditingGrid({
+    type: 'combo', editable: false, valueField: 'value', textField: 'text',
+    data: [{ value: 'A', text: 'Alpha' }, { value: 'B', text: 'Beta' }]
+  });
+  grid.source = [source];
+  grid.view = grid.source;
+  var hidden = false;
+  grid.hideComboboxPanel = function() { hidden = true; };
+  grid.clearComboboxEditor();
+  assert.equal(source.kind, 'A');
+  assert.equal(grid.editing.original, 'A');
+  assert.equal(grid.editing.comboboxValue, '');
+  assert.equal(grid.getEditorValue(), '');
+  assert.equal(hidden, true);
+  grid.comboboxItems = grid.editorConfig.options.data;
+  grid.selectComboboxOption(1);
+  assert.equal(grid.getEditorValue(), 'B');
+});
+
+test('Combo clear visibility follows selection, typing, empty text and zero', function() {
+  var grid = createComboTextEditingGrid('combo');
+  var hidden = [];
+  grid.editorIconHost.querySelector = function() {
+    return { classList: { toggle: function(name, value) { hidden.push(value); } } };
+  };
+  ['', 'Alpha', '0', ''].forEach(function(text) {
+    grid.editor.value = text;
+    grid.syncComboboxClearButton();
+  });
+  grid.editor.value = 'Alpha';
+  grid.editing = null;
+  grid.syncComboboxClearButton();
+  assert.deepEqual(hidden, [true, false, false, true, true]);
 });
 
 test('an existing validation error marks the reopened editor invalid', function() {

@@ -1085,7 +1085,7 @@ export function installFabGridData(FabGrid, context) {
       if (self.disposed || seq !== self._remoteLoadSeq) {
         return false;
       }
-      self.loadRemoteData(data);
+      self.loadRemoteData(data, loadOptions);
       self.emit('loadSuccess', { data: data, params: request });
       return true;
     }).catch(function(error) {
@@ -1266,7 +1266,8 @@ export function installFabGridData(FabGrid, context) {
   };
 
   FabGrid.prototype.reload = function() {
-    return this.load();
+    //2026.11.27 by codex, Keep the current viewport when refreshing the same remote page.
+    return this.load(undefined, { preserveScroll: true });
   };
 
   FabGrid.prototype.setRemoteLoading = function(value, background) {
@@ -1289,7 +1290,7 @@ export function installFabGridData(FabGrid, context) {
     }
   };
 
-  FabGrid.prototype.loadRemoteData = function(data) {
+  FabGrid.prototype.loadRemoteData = function(data, loadOptions) {
     var normalized = normalizeRemoteData(data);
     var previousSelectedRow = this.captureSelectedRowChangeState();
     var previousSuppressChange;
@@ -1317,7 +1318,9 @@ export function installFabGridData(FabGrid, context) {
     this.applyView();
     this.emit('itemsSourceChanged', { rows: this.source, remote: true });
     this.raiseSelectedRowChanged('itemsSource', previousSelectedRow, true);
-    this.resetVerticalScroll();
+    if (!loadOptions || loadOptions.preserveScroll !== true) {
+      this.resetVerticalScroll();
+    }
     this.refresh();
   };
 

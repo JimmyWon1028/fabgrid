@@ -98,6 +98,16 @@ function createLocaleManager() {
     instances.delete(instance);
   }
 
+  function wrapDisposal(method) {
+    return function() {
+      var result = method.apply(this, arguments);
+      if (result !== false && this._destroyed !== false && this.disposed !== false) {
+        unregisterInstance(this);
+      }
+      return result;
+    };
+  }
+
   function trackInstance(instance) {
     var destroy;
     var dispose;
@@ -108,18 +118,10 @@ function createLocaleManager() {
     destroy = typeof instance.destroy === 'function' ? instance.destroy : null;
     dispose = typeof instance.dispose === 'function' ? instance.dispose : null;
     if (destroy) {
-      instance.destroy = function() {
-        var result = destroy.apply(this, arguments);
-        unregisterInstance(this);
-        return result;
-      };
+      instance.destroy = wrapDisposal(destroy);
     }
-    if (dispose && dispose !== destroy) {
-      instance.dispose = function() {
-        var result = dispose.apply(this, arguments);
-        unregisterInstance(this);
-        return result;
-      };
+    if (dispose) {
+      instance.dispose = dispose === destroy ? instance.destroy : wrapDisposal(dispose);
     }
     return instance;
   }
@@ -6447,10 +6449,7 @@ function prepareSortValue(value, type) {
     return null;
   }
   if (type === 'number') {
-    if (typeof value === 'string') {
-      value = value.replace(/,/g, '').replace(/\s/g, '');
-    }
-    return Number(value);
+    return normalizeNumberValue(value);
   }
   if (type === 'date') {
     return new Date(value).getTime();
@@ -6459,6 +6458,34 @@ function prepareSortValue(value, type) {
     return value ? 1 : 0;
   }
   return String(value).toLowerCase();
+}
+
+function normalizeNumberValue(value) {
+  var number;
+  if (value == null || value === '') {
+    return null;
+  }
+  if (typeof value === 'string') {
+    value = value.replace(/,/g, '').replace(/\s/g, '');
+    if (!value) {
+      return null;
+    }
+  }
+  number = Number(value);
+  return isFinite(number) ? number : null;
+}
+
+function getNumberDecimalPlaces(value) {
+  var text = String(value).toLowerCase();
+  var exponentIndex = text.indexOf('e');
+  var exponent = 0;
+  var decimalIndex;
+  if (exponentIndex >= 0) {
+    exponent = Number(text.slice(exponentIndex + 1)) || 0;
+    text = text.slice(0, exponentIndex);
+  }
+  decimalIndex = text.indexOf('.');
+  return Math.max(0, (decimalIndex < 0 ? 0 : text.length - decimalIndex - 1) - exponent);
 }
 
 function comparePreparedValues(a, b) {
@@ -6608,12 +6635,22 @@ function createGroupBuckets(rows, config, grid) {
 function calculateAggregate(aggregate, column, rows, grid) {
   var count = 0;
   var sum = 0;
+  var compensation = 0;
+  var scaledSum = 0;
+  var scale = 1;
+  var scalePrecision = 0;
+  var canUseScaledSum = true;
   var min = null;
   var max = null;
   var i;
   var value;
   var number;
   var name;
+  var precision;
+  var multiplier;
+  var scaledNumber;
+  var corrected;
+  var nextSum;
   if (typeof aggregate === 'function') {
     return aggregate({ grid: grid, column: column, rows: rows, getValue: function(item) { return getByBinding(item, column.binding); } });
   }
@@ -6622,12 +6659,40 @@ function calculateAggregate(aggregate, column, rows, grid) {
   for (i = 0; i < rows.length; i += 1) {
     value = getByBinding(rows[i], column.binding);
     if (value == null || value === '') continue;
-    number = Number(value);
-    if (isNaN(number)) continue;
-    sum += number;
+    number = normalizeNumberValue(value);
+    if (number == null) continue;
+    corrected = number - compensation;
+    nextSum = sum + corrected;
+    compensation = (nextSum - sum) - corrected;
+    sum = nextSum;
+    if (canUseScaledSum) {
+      precision = getNumberDecimalPlaces(number);
+      if (precision > scalePrecision) {
+        multiplier = Math.pow(10, precision - scalePrecision);
+        if (!Number.isSafeInteger(scaledSum * multiplier)) {
+          canUseScaledSum = false;
+        } else {
+          scaledSum *= multiplier;
+          scale *= multiplier;
+          scalePrecision = precision;
+        }
+      }
+      if (canUseScaledSum) {
+        scaledNumber = Math.round(number * scale);
+        if (!Number.isSafeInteger(scaledNumber) ||
+            !Number.isSafeInteger(scaledSum + scaledNumber)) {
+          canUseScaledSum = false;
+        } else {
+          scaledSum += scaledNumber;
+        }
+      }
+    }
     count += 1;
     if (min == null || number < min) min = number;
     if (max == null || number > max) max = number;
+  }
+  if (canUseScaledSum && count) {
+    sum = scaledSum / scale;
   }
   if (name === 'avg' || name === 'average') return count ? sum / count : null;
   if (name === 'min') return min;
@@ -6728,6 +6793,7 @@ function installFabGridData(FabGrid, context) {
     var excelFilters = getActiveFilterMode(grid.options) === 'excel' && hasExcelFilters(grid.excelFilters) ?
       grid.excelFilters : null;
     var columns = grid.columns;
+    var tree = typeof grid.isTreeGrid === 'function' && grid.isTreeGrid();
     if (searchText && typeof grid.prepareSearchCache === 'function') {
       grid.prepareSearchCache(columns);
     }
@@ -6735,7 +6801,36 @@ function installFabGridData(FabGrid, context) {
         !filterPredicate && !searchText && !columnSearchValues && !excelFilters) {
       return null;
     }
-    return function(item, index) {
+    if (tree) {
+      return function(item, index) {
+        var visited = [];
+        return matchesTreeItem(item, index, visited);
+      };
+    }
+    return matchesItem;
+
+    function matchesTreeItem(item, index, visited) {
+      var children;
+      var i;
+      if (matchesItem(item, index)) {
+        return true;
+      }
+      if (item && typeof item === 'object') {
+        if (visited.indexOf(item) >= 0) {
+          return false;
+        }
+        visited.push(item);
+      }
+      children = grid.getTreeChildren(item);
+      for (i = 0; i < children.length; i += 1) {
+        if (matchesTreeItem(children[i], i, visited)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function matchesItem(item, index) {
       if (filterPredicate && !filterPredicate(item, index)) {
         return false;
       }
@@ -6754,7 +6849,7 @@ function installFabGridData(FabGrid, context) {
           columnSearchValues,
           columnSearchOperators
         )) && (!excelFilters || rowMatchesExcelFilters(item, columns, excelFilters));
-    };
+    }
   }
 
   FabGrid.prototype.invalidateSearchCache = function() {
@@ -6832,7 +6927,7 @@ function installFabGridData(FabGrid, context) {
     };
   }
 
-  function normalizeRemotePatternOperator(operator) {
+  function normalizePatternOperator(operator) {
     operator = String(operator || '').trim();
     if (operator === '%..%') {
       return 'contains';
@@ -6878,7 +6973,7 @@ function installFabGridData(FabGrid, context) {
 
   function serializeRemoteFilterOperator(operator) {
     var source = String(operator || '').trim();
-    var normalized = normalizeRemotePatternOperator(source);
+    var normalized = normalizePatternOperator(source);
     if (normalized === 'starts') {
       return '..%';
     }
@@ -7063,6 +7158,7 @@ function installFabGridData(FabGrid, context) {
 
   FabGrid.prototype.formatAggregateValue = function(value, column, rows) {
     var formatted;
+    var numberColumn;
     if (value == null) {
       return '';
     }
@@ -7075,7 +7171,9 @@ function installFabGridData(FabGrid, context) {
       return formatted == null ? '' : String(formatted);
     }
     if (column && column.dataType === 'number') {
-      return formatNumberDisplayText(value, column);
+      numberColumn = Object.create(column);
+      numberColumn.thousandsSeparator = true;
+      return formatNumberDisplayText(value, numberColumn);
     }
     return String(value);
   };
@@ -7285,7 +7383,7 @@ function installFabGridData(FabGrid, context) {
   FabGrid.prototype.syncSelectionFromCollectionView = function() {
     var row;
     var col;
-    if (!this._collectionView || !this._collectionView.currentItem || !this.view ||
+    if (!this.root || !this._collectionView || !this._collectionView.currentItem || !this.view ||
         !this.visibleColumns || !this.visibleColumns.length) {
       return false;
     }
@@ -7447,7 +7545,7 @@ function installFabGridData(FabGrid, context) {
         }
         currentOperator = normalizeColumnSearchOperator(self.columnSearchOperators[key]);
         configuredUiOperator = self.options.remote === true ?
-          normalizeRemotePatternOperator(operator) : normalizeColumnSearchOperator(operator);
+          normalizePatternOperator(operator) : normalizeColumnSearchOperator(operator);
         if (currentOperator && currentOperator !== configuredUiOperator) {
           operator = currentOperator;
         }
@@ -7753,15 +7851,15 @@ function installFabGridData(FabGrid, context) {
       field = String(rule.field).trim();
       rawOperator = rule.op == null ? '' : String(rule.op).trim();
       if (Array.isArray(rule.value)) {
-        if (this.options.remote !== true || rawOperator.toLowerCase() !== 'in') {
+        if (rawOperator.toLowerCase() !== 'in') {
           continue;
         }
         value = serializeRemoteInValue(rule.value);
       } else {
         value = String(rule.value).trim();
       }
-      operator = normalizeColumnSearchOperator(rawOperator);
-      uiOperator = this.options.remote === true ? normalizeRemotePatternOperator(rawOperator) : operator;
+      operator = normalizePatternOperator(rawOperator);
+      uiOperator = operator;
       column = field ? this.getColumn(field) : null;
       if (
         !field ||
@@ -8047,10 +8145,13 @@ function installFabGridData(FabGrid, context) {
 
     if (typeof this.isTreeGrid === 'function' && this.isTreeGrid()) {
       treeSortValueCache = sortStates.length && typeof WeakMap === 'function' ? new WeakMap() : null;
-      filtering = !this._collectionView && this.options.remote !== true &&
+      filtering = this.options.remote !== true &&
         Boolean(filterPredicate || searchText || columnSearchValues || excelFilters);
       treeOptions = {
         filtering: filtering,
+        searching: Boolean(searchText),
+        includeSearchDescendants: Boolean(searchText) &&
+          String(this.options.treeSearchVisibility || '').toLowerCase() === 'children',
         pagination: false,
         pageNumber: this.options.pageNumber,
         pageSize: this.options.pageSize,
@@ -8058,13 +8159,11 @@ function installFabGridData(FabGrid, context) {
           if (filterPredicate && !filterPredicate(item)) {
             return false;
           }
-          if (!searchText) {
-            return (!columnSearchValues || rowMatchesColumnSearch(item, columns, columnSearchValues, columnSearchOperators)) &&
-              (!excelFilters || rowMatchesExcelFilters(item, columns, excelFilters));
-          }
-          return matchesSearch(this, item, columns, searchText) &&
-            (!columnSearchValues || rowMatchesColumnSearch(item, columns, columnSearchValues, columnSearchOperators)) &&
+          return (!columnSearchValues || rowMatchesColumnSearch(item, columns, columnSearchValues, columnSearchOperators)) &&
             (!excelFilters || rowMatchesExcelFilters(item, columns, excelFilters));
+        }.bind(this),
+        matchesSearch: function(item) {
+          return !searchText || matchesSearch(this, item, columns, searchText);
         }.bind(this),
         compare: sortStates.length && this.options.remote !== true ? function(a, b) {
           var aValues;
@@ -8380,6 +8479,112 @@ function getTreeChildren(item, childItemsPath, getByBinding, grid) {
   return Array.isArray(children) ? children : [];
 }
 
+function normalizeTreeLevelColors(values) {
+  var result = [];
+  if (!Array.isArray(values)) {
+    return result;
+  }
+  values.forEach(function(value) {
+    var match = typeof value === 'string' ? /^\$([0-9a-f]{6})$/i.exec(value.trim()) : null;
+    if (match) {
+      result.push('#' + match[1]);
+    }
+  });
+  return result;
+}
+
+function normalizeTreeLevelColorOpacities(values) {
+  var result = [];
+  if (!Array.isArray(values)) {
+    return result;
+  }
+  values.forEach(function(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      result.push(1);
+      return;
+    }
+    result.push(Math.max(0, Math.min(1, value)));
+  });
+  return result;
+}
+
+function applyTreeLevelColorOpacity(color, opacity) {
+  var red;
+  var green;
+  var blue;
+  if (opacity >= 1) {
+    return color;
+  }
+  red = parseInt(color.slice(1, 3), 16);
+  green = parseInt(color.slice(3, 5), 16);
+  blue = parseInt(color.slice(5, 7), 16);
+  return 'rgba(' + red + ', ' + green + ', ' + blue + ', ' + opacity + ')';
+}
+
+function createTreeLevelGradient(colors, level, width, opacities) {
+  var normalized = normalizeTreeLevelColors(colors);
+  var normalizedOpacities = normalizeTreeLevelColorOpacities(opacities);
+  var bandCount = Math.max(0, Number(level) || 0) + 1;
+  var bandWidth = Math.max(1, Number(width) || 1);
+  var stops = [];
+  var color;
+  var opacity;
+  var i;
+  if (!normalized.length) {
+    return '';
+  }
+  for (i = 0; i < bandCount; i += 1) {
+    color = normalized[i % normalized.length];
+    opacity = normalizedOpacities.length ? normalizedOpacities[i % normalizedOpacities.length] : 1;
+    color = applyTreeLevelColorOpacity(color, opacity);
+    stops.push(color + ' ' + (i * bandWidth) + 'px');
+    stops.push(color + ' ' + ((i + 1) * bandWidth) + 'px');
+  }
+  return 'linear-gradient(to right, ' + stops.join(', ') + ')';
+}
+
+function getTreeLevelBandLayout(level, width) {
+  var normalizedLevel = Math.max(0, Math.floor(Number(level) || 0));
+  var bandWidth = Math.max(1, Number(width) || 1);
+  return {
+    width: (normalizedLevel + 1) * bandWidth,
+    expanderLeft: normalizedLevel * bandWidth,
+    expanderWidth: bandWidth,
+    contentPaddingLeft: (normalizedLevel + 1) * bandWidth + 7
+  };
+}
+
+function isolateTreeCellTextDecoration(cell, content) {
+  var properties = [
+    'textDecoration',
+    'textDecorationLine',
+    'textDecorationStyle',
+    'textDecorationColor',
+    'textDecorationThickness'
+  ];
+  var values = {};
+  var hasDecoration = false;
+  if (!cell || !cell.style || !content || !content.style) {
+    return false;
+  }
+  properties.forEach(function(property) {
+    values[property] = cell.style[property] || '';
+    if (values[property] && values[property] !== 'none') {
+      hasDecoration = true;
+    }
+  });
+  if (!hasDecoration) {
+    return false;
+  }
+  cell.style.textDecoration = 'none';
+  properties.forEach(function(property) {
+    if (values[property]) {
+      content.style[property] = values[property];
+    }
+  });
+  return true;
+}
+
 function findTreeItemLocation(items, item, getChildren) {
   var visited = [];
   return find(Array.isArray(items) ? items : [], null);
@@ -8502,9 +8707,10 @@ function buildVisibleTreeRows(items, options) {
   options.getChildren = typeof options.getChildren === 'function' ? options.getChildren : function() { return []; };
   options.isCollapsed = typeof options.isCollapsed === 'function' ? options.isCollapsed : function() { return false; };
   options.matches = typeof options.matches === 'function' ? options.matches : function() { return true; };
+  options.matchesSearch = typeof options.matchesSearch === 'function' ? options.matchesSearch : function() { return true; };
   var source = Array.isArray(items) ? items : [];
   var nextRowNumber = 1;
-  var nodes = buildNodes(source, 0, null, []);
+  var nodes = buildNodes(source, 0, null, [], false);
   var totalRoots = nodes.length;
   var rows = [];
   var infos = [];
@@ -8523,14 +8729,18 @@ function buildVisibleTreeRows(items, options) {
     totalRoots: totalRoots
   };
 
-  function buildNodes(rows, level, parentItem, ancestors) {
+  function buildNodes(rows, level, parentItem, ancestors, ancestorSearchMatched) {
     var ordered = stableSort(rows, options.compare);
     var output = [];
     var item;
     var children;
     var childNodes;
     var nextAncestors;
-    var matches;
+    var nonSearchMatch;
+    var searchMatch;
+    var includedByAncestorSearch;
+    var nextAncestorSearchMatched;
+    var included;
     var rowNumber;
     var i;
     for (i = 0; i < ordered.length; i += 1) {
@@ -8542,9 +8752,23 @@ function buildVisibleTreeRows(items, options) {
       nextRowNumber += 1;
       children = options.getChildren(item);
       nextAncestors = item && typeof item === 'object' ? ancestors.concat([item]) : ancestors;
-      childNodes = buildNodes(children, level + 1, item, nextAncestors);
-      matches = options.filtering !== true || options.matches(item) || childNodes.length > 0;
-      if (matches) {
+      nonSearchMatch = options.filtering !== true || options.matches(item);
+      searchMatch = options.searching !== true || options.matchesSearch(item);
+      includedByAncestorSearch = options.searching === true &&
+        options.includeSearchDescendants === true && ancestorSearchMatched;
+      nextAncestorSearchMatched = includedByAncestorSearch ||
+        (options.includeSearchDescendants === true && nonSearchMatch && searchMatch);
+      childNodes = buildNodes(
+        children,
+        level + 1,
+        item,
+        nextAncestors,
+        nextAncestorSearchMatched
+      );
+      included = options.filtering !== true ||
+        (nonSearchMatch && (searchMatch || includedByAncestorSearch)) ||
+        childNodes.length > 0;
+      if (included) {
         output.push({
           item: item,
           level: level,
@@ -8789,7 +9013,10 @@ function installFabGridTree(FabGrid, context) {
     var result = buildVisibleTreeRows(rows, {
       compare: options.compare,
       filtering: options.filtering,
+      searching: options.searching,
+      includeSearchDescendants: options.includeSearchDescendants,
       matches: options.matches,
+      matchesSearch: options.matchesSearch,
       pagination: options.pagination,
       pageNumber: options.pageNumber,
       pageSize: options.pageSize,
@@ -9086,6 +9313,9 @@ function installFabGridTree(FabGrid, context) {
     var info;
     var expander;
     var content;
+    var levelBands;
+    var levelLayout;
+    var levelGradient;
     var indent;
     if (!this.isTreeColumn(column)) {
       return;
@@ -9099,6 +9329,7 @@ function installFabGridTree(FabGrid, context) {
     while (cell.firstChild) {
       content.appendChild(cell.firstChild);
     }
+    isolateTreeCellTextDecoration(cell, content);
     expander = document.createElement('span');
     expander.className = 'fg-tree-expander';
     if (info.hasChildren) {
@@ -9112,8 +9343,27 @@ function installFabGridTree(FabGrid, context) {
     }
     cell.className += ' fg-tree-cell';
     indent = Math.max(0, Number(this.options.treeIndent) || 20);
+    levelGradient = createTreeLevelGradient(
+      this.options.treeLevelColors,
+      info.level,
+      indent,
+      this.options.treeLevelColorOpacities
+    );
+    if (levelGradient) {
+      levelLayout = getTreeLevelBandLayout(info.level, indent);
+      levelBands = document.createElement('span');
+      levelBands.className = 'fg-tree-level-bands';
+      levelBands.setAttribute('aria-hidden', 'true');
+      levelBands.style.width = levelLayout.width + 'px';
+      levelBands.style.background = levelGradient;
+      expander.style.left = levelLayout.expanderLeft + 'px';
+      expander.style.width = levelLayout.expanderWidth + 'px';
+      expander.style.flexBasis = levelLayout.expanderWidth + 'px';
+      cell.className += ' fg-tree-level-colored';
+      cell.appendChild(levelBands);
+    }
     cell.style.setProperty('--fg-tree-level', String(info.level));
-    cell.style.paddingLeft = (7 + info.level * indent) + 'px';
+    cell.style.paddingLeft = (levelLayout ? levelLayout.contentPaddingLeft : 7 + info.level * indent) + 'px';
     cell.setAttribute('aria-level', String(info.level + 1));
     cell.insertBefore(expander, cell.firstChild);
     cell.appendChild(content);
@@ -9127,6 +9377,9 @@ function installFabGridTree(FabGrid, context) {
     }
     info = this.getTreeRowInfo(item);
     indent = Math.max(0, Number(this.options.treeIndent) || 20);
+    if (info && normalizeTreeLevelColors(this.options.treeLevelColors).length) {
+      return getTreeLevelBandLayout(info.level, indent).contentPaddingLeft;
+    }
     return info ? info.level * indent + 23 : 23;
   };
 
@@ -9186,6 +9439,47 @@ function installFabGridTree(FabGrid, context) {
 var activeRowDrag = null;
 var rowDragGrids = [];
 
+function isPromiseLike(value) {
+  return !!(value && typeof value.then === 'function');
+}
+
+function beginPendingRowDrop(sourceGrid, targetGrid) {
+  var sourceSeq = (sourceGrid._rowDropSeq || 0) + 1;
+  var targetSeq;
+  sourceGrid._rowDropSeq = sourceSeq;
+  sourceGrid._rowDropPending = true;
+  sourceGrid._rowDropPendingSeq = sourceSeq;
+  if (targetGrid === sourceGrid) {
+    targetSeq = sourceSeq;
+  } else {
+    targetSeq = (targetGrid._rowDropSeq || 0) + 1;
+    targetGrid._rowDropSeq = targetSeq;
+    targetGrid._rowDropPending = true;
+    targetGrid._rowDropPendingSeq = targetSeq;
+  }
+  return {
+    sourceSeq: sourceSeq,
+    targetSeq: targetSeq
+  };
+}
+
+function isPendingRowDropCurrent(sourceGrid, targetGrid, pending) {
+  return !sourceGrid.disposed && !targetGrid.disposed &&
+    sourceGrid._rowDropPendingSeq === pending.sourceSeq &&
+    targetGrid._rowDropPendingSeq === pending.targetSeq;
+}
+
+function finishPendingRowDrop(sourceGrid, targetGrid, pending) {
+  if (sourceGrid._rowDropPendingSeq === pending.sourceSeq) {
+    sourceGrid._rowDropPending = false;
+    sourceGrid._rowDropPendingSeq = 0;
+  }
+  if (targetGrid !== sourceGrid && targetGrid._rowDropPendingSeq === pending.targetSeq) {
+    targetGrid._rowDropPending = false;
+    targetGrid._rowDropPendingSeq = 0;
+  }
+}
+
 function calculateRowDropIndicatorWidth(bodyWidth, fixedLeftWidth, totalColumnWidth, verticalScrollbarGutterSize) {
   var availableWidth = Math.max(0, Number(bodyWidth) || 0) -
     Math.max(0, Number(verticalScrollbarGutterSize) || 0);
@@ -9201,6 +9495,9 @@ function installFabGridDrag(FabGrid, context) {
 
   FabGrid.prototype.canDragRows = function() {
     var mode = this.options.allowDragging;
+    if (this._rowDropPending) {
+      return false;
+    }
     if (mode === true) {
       return this.options.remote !== true;
     }
@@ -9541,6 +9838,7 @@ function installFabGridDrag(FabGrid, context) {
       rowIndex: target.row,
       item: state.item,
       dataItem: state.item,
+      sourceItem: state.item,
       targetItem: target.item,
       position: target.position,
       tree: this.isTreeGrid()
@@ -9548,23 +9846,96 @@ function installFabGridDrag(FabGrid, context) {
   };
 
   FabGrid.prototype.performRowDrop = function(state, target) {
+    var targetGrid = this;
+    var sourceGrid = state.sourceGrid;
+    var handler = targetGrid.options && targetGrid.options.rowDropHandler;
+    var args = targetGrid.createRowDragEventArgs(state, target, 'drop');
+    var decision;
+    var pending;
+    if (typeof handler !== 'function') {
+      return targetGrid.performResolvedRowDrop(state, target);
+    }
+    try {
+      decision = handler.call(targetGrid, args);
+    } catch (error) {
+      targetGrid.emitRowDropFailed(args, error);
+      return false;
+    }
+    if (!isPromiseLike(decision)) {
+      try {
+        return targetGrid.performResolvedRowDrop(state, target, decision);
+      } catch (error) {
+        targetGrid.emitRowDropFailed(args, error);
+        return false;
+      }
+    }
+    pending = beginPendingRowDrop(sourceGrid, targetGrid);
+    return Promise.resolve(decision).then(function(resolved) {
+      if (!isPendingRowDropCurrent(sourceGrid, targetGrid, pending)) {
+        return false;
+      }
+      return targetGrid.performResolvedRowDrop(state, target, resolved);
+    }).then(function(result) {
+      finishPendingRowDrop(sourceGrid, targetGrid, pending);
+      return result;
+    }, function(error) {
+      if (isPendingRowDropCurrent(sourceGrid, targetGrid, pending)) {
+        targetGrid.emitRowDropFailed(args, error);
+      }
+      finishPendingRowDrop(sourceGrid, targetGrid, pending);
+      return false;
+    });
+  };
+
+  FabGrid.prototype.emitRowDropFailed = function(args, error) {
+    var targetGrid = this;
+    var sourceGrid = args.sourceGrid;
+    var failureArgs = Object.assign({}, args, {
+      error: error
+    });
+    targetGrid.emit('rowDropFailed', Object.assign({}, failureArgs, {
+      role: sourceGrid === targetGrid ? 'both' : 'target'
+    }));
+    if (sourceGrid !== targetGrid) {
+      sourceGrid.emit('rowDropFailed', Object.assign({}, failureArgs, {
+        role: 'source'
+      }));
+    }
+  };
+
+  FabGrid.prototype.performResolvedRowDrop = function(state, target, decision) {
     var sourceGrid = state.sourceGrid;
     var targetGrid = this;
+    var action = decision && typeof decision === 'object' && decision.action != null ?
+      String(decision.action).toLowerCase() : 'move';
+    var dropItem = state.item;
     var result;
     var removed;
     var args;
-    if (sourceGrid === targetGrid) {
+    if (decision === false) {
+      return false;
+    }
+    if (action !== 'move' && action !== 'copy') {
+      throw new TypeError('rowDropHandler action must be "move" or "copy".');
+    }
+    if (action === 'copy') {
+      if (!decision || !Object.prototype.hasOwnProperty.call(decision, 'item') || decision.item == null) {
+        throw new TypeError('rowDropHandler copy action requires an item.');
+      }
+      dropItem = decision.item;
+    }
+    if (sourceGrid === targetGrid && action === 'move') {
       result = targetGrid.isTreeGrid() ?
-        targetGrid.moveTreeItem(state.item, target.item, target.position, true) :
-        targetGrid.moveFlatRowItem(state.item, target.item, target.position, true);
+        targetGrid.moveTreeItem(dropItem, target.item, target.position, true) :
+        targetGrid.moveFlatRowItem(dropItem, target.item, target.position, true);
     } else {
       result = targetGrid.isTreeGrid() ?
-        targetGrid.moveTreeItem(state.item, target.item, target.position, true) :
-        targetGrid.insertFlatRowItem(state.item, target.item, target.position, true);
-      if (result) {
+        targetGrid.moveTreeItem(dropItem, target.item, target.position, true) :
+        targetGrid.insertFlatRowItem(dropItem, target.item, target.position, true);
+      if (result && action === 'move') {
         removed = sourceGrid.removeRowItem(state.item, true);
         if (!removed) {
-          targetGrid.removeRowItem(state.item, true);
+          targetGrid.removeRowItem(dropItem, true);
           result = false;
         }
       }
@@ -9572,12 +9943,20 @@ function installFabGridDrag(FabGrid, context) {
     if (!result) {
       return false;
     }
-    sourceGrid.refreshRowsAfterDrop();
-    if (sourceGrid !== targetGrid) {
+    if (sourceGrid === targetGrid) {
+      targetGrid.refreshRowsAfterDrop();
+    } else if (action === 'move') {
+      sourceGrid.refreshRowsAfterDrop();
+      targetGrid.refreshRowsAfterDrop();
+    } else {
       targetGrid.refreshRowsAfterDrop();
     }
     args = targetGrid.createRowDragEventArgs(state, target, 'drop');
     args.result = result;
+    args.action = action;
+    args.sourceItem = state.item;
+    args.item = dropItem;
+    args.dataItem = dropItem;
     args.role = sourceGrid === targetGrid ? 'both' : 'target';
     targetGrid.emit('draggedRow', Object.assign({}, args));
     if (sourceGrid !== targetGrid) {
@@ -9883,7 +10262,10 @@ function normalizeValidationResult(result, value, type, defaultMessage) {
   return null;
 }
 
+
+
 var exportContext = {};
+var excelColumnNameCache = [''];
 
 function exportGetByBinding(item, binding) {
   return exportContext.getByBinding ? exportContext.getByBinding(item, binding) : undefined;
@@ -9894,11 +10276,41 @@ function exportToNumber(value, fallback) {
 }
 
 function exportGetNumberPrecision(column) {
-  return exportContext.getNumberPrecision ? exportContext.getNumberPrecision(column) : null;
+  var editor = column && column.editor && typeof column.editor === 'object' ? column.editor : null;
+  var options = editor && editor.options && typeof editor.options === 'object' ? editor.options : null;
+  var value;
+  if (exportContext.getNumberPrecision) {
+    return exportContext.getNumberPrecision(column);
+  }
+  value = column && column.precision != null ? column.precision :
+    (editor && editor.precision != null ? editor.precision : (options ? options.precision : null));
+  if (value == null || value === false || value === '') {
+    return null;
+  }
+  value = Number(value);
+  return isFinite(value) && value >= 0 ? Math.floor(value) : null;
 }
 
 function exportShouldUseThousandsSeparator(column) {
-  return exportContext.shouldUseThousandsSeparator ? exportContext.shouldUseThousandsSeparator(column) : false;
+  var editor = column && column.editor && typeof column.editor === 'object' ? column.editor : null;
+  var options = editor && editor.options && typeof editor.options === 'object' ? editor.options : null;
+  var sources;
+  var names = ['thousandsSeparator', 'useThousandsSeparator', 'showThousandsSeparator'];
+  var i;
+  var n;
+  if (exportContext.shouldUseThousandsSeparator) {
+    return exportContext.shouldUseThousandsSeparator(column);
+  }
+  sources = [column, editor, options];
+  for (i = 0; i < sources.length; i += 1) {
+    if (!sources[i]) continue;
+    for (n = 0; n < names.length; n += 1) {
+      if (sources[i][names[n]] != null) {
+        return sources[i][names[n]] === true;
+      }
+    }
+  }
+  return false;
 }
 
 function exportParseValue(value, type) {
@@ -9948,6 +10360,9 @@ function readJsonSource(source) {
 }
 
 function getExcelColumnName(index) {
+  if (excelColumnNameCache[index]) {
+    return excelColumnNameCache[index];
+  }
   var name = '';
   var number = index;
   while (number > 0) {
@@ -9955,6 +10370,7 @@ function getExcelColumnName(index) {
     name = String.fromCharCode(65 + (number % 26)) + name;
     number = Math.floor(number / 26);
   }
+  excelColumnNameCache[index] = name;
   return name;
 }
 
@@ -9988,7 +10404,11 @@ function normalizeExcelExportOptions(value) {
 
 function cssColorToExcelColor(value) {
   var match;
+  var alpha;
+  var blue;
+  var green;
   var hex;
+  var red;
   if (!value || value === 'transparent' || value === 'rgba(0, 0, 0, 0)') return '';
   if (value.charAt(0) === '#') {
     hex = value.length === 4 ?
@@ -9998,7 +10418,11 @@ function cssColorToExcelColor(value) {
   }
   match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/);
   if (!match || match[4] === '0') return '';
-  return 'FF' + toHexByte(match[1]) + toHexByte(match[2]) + toHexByte(match[3]);
+  alpha = match[4] == null ? 1 : Math.max(0, Math.min(1, Number(match[4])));
+  red = Number(match[1]) * alpha + 255 * (1 - alpha);
+  green = Number(match[2]) * alpha + 255 * (1 - alpha);
+  blue = Number(match[3]) * alpha + 255 * (1 - alpha);
+  return 'FF' + toHexByte(red) + toHexByte(green) + toHexByte(blue);
 }
 
 function normalizeExcelStyle(style) {
@@ -10030,9 +10454,13 @@ function normalizeExcelAlign(value) {
 function createExcelCell(row, col, value, type, styleId) {
   var ref = getExcelColumnName(col) + row;
   var style = styleId ? ' s="' + styleId + '"' : '';
+  var number;
   if (value == null) return '<c r="' + ref + '"' + style + ' t="inlineStr"><is><t></t></is></c>';
-  if (type === 'number' && typeof value !== 'boolean' && isFinite(Number(value))) {
-    return '<c r="' + ref + '"' + style + '><v>' + Number(value) + '</v></c>';
+  if (type === 'number' && typeof value !== 'boolean') {
+    number = normalizeNumberValue(value);
+    if (number != null) {
+      return '<c r="' + ref + '"' + style + '><v>' + number + '</v></c>';
+    }
   }
   if (type === 'boolean') {
     return '<c r="' + ref + '"' + style + ' t="b"><v>' + (exportParseValue(value, 'boolean') ? '1' : '0') + '</v></c>';
@@ -10041,7 +10469,7 @@ function createExcelCell(row, col, value, type, styleId) {
 }
 
 function toHexByte(value) {
-  var hex = Math.max(0, Math.min(255, Number(value))).toString(16).toUpperCase();
+  var hex = Math.round(Math.max(0, Math.min(255, Number(value)))).toString(16).toUpperCase();
   return hex.length === 1 ? '0' + hex : hex;
 }
 
@@ -10061,6 +10489,7 @@ function createGridExcelSheet(grid, options) {
       headerDisplayMode: grid.getHeaderDisplayMode(),
       grid: grid,
       formatCell: grid.options.formatCell,
+      itemFormatter: grid.options.itemFormatter,
       excelCellStyle: grid.options.excelCellStyle,
       includeFooter: grid.getFooterHeight() > 0,
       footerRowCount: typeof grid.getFooterRowCount === 'function' ? grid.getFooterRowCount() : 1,
@@ -10558,7 +10987,12 @@ function createWorksheetXml(columns, rows, options, registry) {
   var c;
   var footerRow;
   var row;
-  var styleResolver = createExcelStyleResolver(options);
+  var rowXml;
+  var value;
+  var baseStyleStates = columns.map(function(column) {
+    return createExcelBaseCellStyleState(column, registry);
+  });
+  var styleResolver = createExcelStyleResolver(options, columns);
   xml.push('<?xml version="1.0" encoding="UTF-8"?>');
   xml.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
   xml.push('<dimension ref="A1:' + getExcelColumnName(maxCol) + maxRow + '"/>');
@@ -10585,22 +11019,33 @@ function createWorksheetXml(columns, rows, options, registry) {
     if (options.grid && options.grid.isRowGroupFooter(row)) {
       continue;
     }
-    xml.push('<row r="' + (r + 2) + '"' +
-      (typeof options.isRowHidden === 'function' && options.isRowHidden(row, r) ? ' hidden="1"' : '') + '>');
+    rowXml = ['<row r="' + (r + 2) + '"' +
+      (typeof options.isRowHidden === 'function' && options.isRowHidden(row, r) ? ' hidden="1"' : '') + '>'];
     for (c = 0; c < columns.length; c += 1) {
-      xml.push(createExcelCell(
+      value = exportGetByBinding(row, columns[c].binding);
+      rowXml.push(createExcelCell(
         r + 2,
         c + 1,
-        exportGetByBinding(row, columns[c].binding),
+        value,
         columns[c].dataType,
-        getExcelCellStyle(columns[c], row, r, c, options, registry, styleResolver)
+        getExcelCellStyle(
+          columns[c],
+          row,
+          value,
+          r,
+          c,
+          registry,
+          styleResolver,
+          baseStyleStates[c]
+        )
       ));
     }
-    xml.push('</row>');
+    rowXml.push('</row>');
+    xml.push(rowXml.join(''));
   }
   if (includeFooter) {
     for (footerRow = 0; footerRow < footerRowCount; footerRow += 1) {
-      xml.push(createExcelFooterRowXml(rows.length + 2 + footerRow, columns, options.grid, footerRow));
+      xml.push(createExcelFooterRowXml(rows.length + 2 + footerRow, columns, options.grid, footerRow, registry));
     }
   }
   if (styleResolver.dispose) {
@@ -10644,14 +11089,31 @@ function createExcelGroupRowXml(rowIndex, group, columns, grid, registry) {
   return xml.join('');
 }
 
-function createExcelFooterRowXml(rowIndex, columns, grid, footerRowIndex) {
+function createExcelFooterRowXml(rowIndex, columns, grid, footerRowIndex, registry) {
   var xml = [];
   var c;
+  var rawValue;
+  var type;
   var value;
   xml.push('<row r="' + rowIndex + '">');
   for (c = 0; c < columns.length; c += 1) {
     value = grid.getFooterCellText(footerRowIndex, columns[c]);
-    xml.push(createExcelCell(rowIndex, c + 1, value, 'string', getExcelFooterCellStyle(columns[c])));
+    rawValue = typeof grid.getFooterCellValue === 'function' ?
+      grid.getFooterCellValue(footerRowIndex, columns[c]) : value;
+    type = 'string';
+    if (typeof columns[c].footerFormatter !== 'function' &&
+        (typeof rawValue === 'number' || columns[c].dataType === 'number' || columns[c].aggregate) &&
+        normalizeNumberValue(rawValue) != null) {
+      value = normalizeNumberValue(rawValue);
+      type = 'number';
+    }
+    xml.push(createExcelCell(
+      rowIndex,
+      c + 1,
+      value,
+      type,
+      getExcelFooterCellStyle(columns[c], value, type, registry)
+    ));
   }
   xml.push('</row>');
   return xml.join('');
@@ -10685,25 +11147,53 @@ function createColumnWidthXml(columns) {
   return xml.join('');
 }
 
-function getExcelCellStyle(column, item, rowIndex, colIndex, options, registry, styleResolver) {
-  var baseStyle = getExcelBaseCellStyle(column);
-  var extraStyle = styleResolver(item, column, rowIndex, colIndex);
+function getExcelCellStyle(column, item, value, rowIndex, colIndex, registry, styleResolver, baseStyleState) {
+  var baseStyle = getExcelBaseCellStyleFromState(baseStyleState, value);
+  var extraStyle = styleResolver(item, column, value, rowIndex, colIndex);
+  var combinedStyle;
   if (extraStyle) {
-    if (!extraStyle.align) {
-      extraStyle.align = baseStyle.align;
-    }
-    if (!extraStyle.numFmtCode && !extraStyle.numberFormat && baseStyle.numFmtCode) {
-      extraStyle.numFmtCode = baseStyle.numFmtCode;
-    }
-    return registerExcelCellStyle(registry, extraStyle);
-  }
-  if (baseStyle.numFmtCode) {
-    return registerExcelCellStyle(registry, baseStyle);
+    combinedStyle = mergeExcelStyle({
+      align: baseStyle.align || '',
+      numFmtCode: baseStyle.numFmtCode || ''
+    }, extraStyle);
+    return registerExcelCellStyle(registry, combinedStyle);
   }
   if (baseStyle.id) {
     return baseStyle.id;
   }
   return 2;
+}
+
+function createExcelBaseCellStyleState(column, registry) {
+  var integerStyle = getExcelBaseCellStyle(column);
+  var decimalStyle;
+  if (integerStyle.numFmtCode) {
+    integerStyle.id = registerExcelCellStyle(registry, integerStyle);
+  }
+  if (column && column.dataType === 'number' &&
+      exportGetNumberPrecision(column) == null &&
+      exportShouldUseThousandsSeparator(column)) {
+    decimalStyle = {
+      align: 'right',
+      numFmtCode: '#,##0.############'
+    };
+    decimalStyle.id = registerExcelCellStyle(registry, decimalStyle);
+  }
+  return {
+    integer: integerStyle,
+    decimal: decimalStyle
+  };
+}
+
+function getExcelBaseCellStyleFromState(state, value) {
+  var number;
+  if (state.decimal) {
+    number = normalizeNumberValue(value);
+    if (number == null || number % 1 !== 0) {
+      return state.decimal;
+    }
+  }
+  return state.integer;
 }
 
 function getExcelGroupCellStyle(column, isLabel, registry) {
@@ -10720,10 +11210,10 @@ function getExcelGroupCellStyle(column, isLabel, registry) {
   return registerExcelCellStyle(registry, style);
 }
 
-function getExcelBaseCellStyle(column) {
+function getExcelBaseCellStyle(column, value) {
   var numberFormat;
   if (column.align === 'right' || column.dataType === 'number') {
-    numberFormat = getExcelNumberFormatCode(column);
+    numberFormat = getExcelNumberFormatCode(column, value);
     if (numberFormat) {
       return { align: 'right', numFmtCode: numberFormat };
     }
@@ -10735,29 +11225,48 @@ function getExcelBaseCellStyle(column) {
   return { id: 2, align: '' };
 }
 
-function getExcelFooterCellStyle(column) {
+function getExcelFooterCellStyle(column, value, type, registry) {
+  var numberColumn;
+  var numberFormat;
+  var style = {
+    backgroundColor: 'FFEFEFEF',
+    color: 'FF000000',
+    align: ''
+  };
+  if (type === 'number') {
+    numberColumn = Object.create(column || null);
+    numberColumn.dataType = 'number';
+    numberColumn.thousandsSeparator = true;
+    numberFormat = getExcelNumberFormatCode(numberColumn, value);
+    style.align = 'right';
+    style.numFmtCode = numberFormat;
+    return registerExcelCellStyle(registry, style);
+  }
   if (column.align === 'right' || column.dataType === 'number') {
-    return 3;
+    style.align = 'right';
+  } else if (column.align === 'center' || column.dataType === 'boolean') {
+    style.align = 'center';
   }
-  if (column.align === 'center' || column.dataType === 'boolean') {
-    return 4;
-  }
-  return 2;
+  return registerExcelCellStyle(registry, style);
 }
 
-function getExcelNumberFormatCode(column) {
+function getExcelNumberFormatCode(column, value) {
+  var number;
   var precision;
   var decimalPart = '';
   var integerPart;
+  var useThousandsSeparator;
   if (!column || column.dataType !== 'number') {
     return '';
   }
   precision = exportGetNumberPrecision(column);
-  integerPart = exportShouldUseThousandsSeparator(column) ? '#,##0' : '0';
+  useThousandsSeparator = exportShouldUseThousandsSeparator(column);
+  integerPart = useThousandsSeparator ? '#,##0' : '0';
   if (precision != null) {
     decimalPart = precision > 0 ? '.' + repeatString('0', precision) : '';
-  } else if (exportShouldUseThousandsSeparator(column)) {
-    decimalPart = '.############';
+  } else if (useThousandsSeparator) {
+    number = normalizeNumberValue(value);
+    decimalPart = number != null && number % 1 !== 0 ? '.############' : '';
   } else {
     return '';
   }
@@ -10773,13 +11282,32 @@ function repeatString(text, count) {
   return output;
 }
 
-function createExcelStyleResolver(options) {
+function createExcelStyleResolver(options, columns) {
   var sampleCell = null;
   var formatCell = options.formatCell;
+  var itemFormatter = options.itemFormatter;
   var customStyle = options.excelCellStyle;
   var grid = options.grid;
+  var hasFormatItem = hasExcelFormatItemHandlers(grid);
+  var dynamicComputedStyle = typeof formatCell === 'function' ||
+    typeof itemFormatter === 'function' || hasFormatItem;
+  var computedStyleColumns = columns.map(function(column) {
+    return dynamicComputedStyle || !!(column && (
+      column.cssClass ||
+      column.cellTemplate != null ||
+      (column.color && !cssColorToExcelColor(column.color))
+    ));
+  });
+  var sourceColumnIndexes = columns.map(function(column, index) {
+    return column && column._index != null ? column._index :
+      (grid && Array.isArray(grid.columns) ? grid.columns.indexOf(column) : index);
+  });
+  var viewColumnIndexes = columns.map(function(column, index) {
+    return grid && Array.isArray(grid.visibleColumns) ? grid.visibleColumns.indexOf(column) : index;
+  });
   var resolver;
-  if (grid && grid.root && typeof document !== 'undefined' && typeof formatCell === 'function') {
+  if (grid && grid.root && typeof document !== 'undefined' &&
+      computedStyleColumns.some(function(value) { return value; })) {
     sampleCell = document.createElement('div');
     sampleCell.style.position = 'absolute';
     sampleCell.style.visibility = 'hidden';
@@ -10788,12 +11316,18 @@ function createExcelStyleResolver(options) {
     sampleCell.style.left = '-10000px';
     grid.root.appendChild(sampleCell);
   }
-  resolver = function(item, column, rowIndex, colIndex) {
-    var value = exportGetByBinding(item, column.binding);
+  resolver = function(item, column, value, rowIndex, colIndex) {
+    var displayText;
     var style = null;
     var fromCell;
+    var initialMarkup = null;
     var override;
-    if (sampleCell) {
+    var requiresComputedStyle;
+    var templateApplied = false;
+    var sourceColIndex = sourceColumnIndexes[colIndex];
+    var viewColIndex = viewColumnIndexes[colIndex];
+    var args;
+    if (sampleCell && computedStyleColumns[colIndex]) {
       sampleCell.removeAttribute('style');
       sampleCell.style.position = 'absolute';
       sampleCell.style.visibility = 'hidden';
@@ -10801,22 +11335,72 @@ function createExcelStyleResolver(options) {
       sampleCell.style.top = '-10000px';
       sampleCell.style.left = '-10000px';
       sampleCell.className = 'fg-cell' + (column.align ? ' fg-align-' + column.align : '');
+      if (column.cssClass) {
+        sampleCell.className += ' ' + String(column.cssClass).trim();
+      }
+      if (grid && typeof grid.isAlternatingRow === 'function' && grid.isAlternatingRow(rowIndex)) {
+        sampleCell.className += ' fg-row-even fg-row-alt';
+      }
+      if (column.color) {
+        sampleCell.style.color = column.color;
+      }
       sampleCell.removeAttribute('data-row');
       sampleCell.removeAttribute('data-col');
-      sampleCell.textContent = value == null ? '' : String(value);
-      formatCell({
-        grid: grid,
-        cell: sampleCell,
-        item: item,
-        column: column,
-        value: value,
-        rowIndex: rowIndex,
-        colIndex: colIndex
-      });
-      fromCell = getExcelStyleFromComputedCell(sampleCell);
-      if (fromCell) {
-        style = fromCell;
+      sampleCell.setAttribute('data-row', rowIndex);
+      sampleCell.setAttribute('data-col', viewColIndex);
+      displayText = grid && typeof grid.getCellDisplayText === 'function' ?
+        grid.getCellDisplayText(item, column, value) : (value == null ? '' : String(value));
+      sampleCell.textContent = '';
+      if (grid && typeof grid.applyCellTemplate === 'function' && column.cellTemplate != null) {
+        templateApplied = grid.applyCellTemplate(
+          sampleCell,
+          item,
+          column,
+          value,
+          displayText,
+          rowIndex
+        );
       }
+      if (!templateApplied) {
+        sampleCell.textContent = displayText;
+      }
+      requiresComputedStyle = !!(
+        column.cssClass ||
+        templateApplied ||
+        (column.color && !cssColorToExcelColor(column.color))
+      );
+      if (dynamicComputedStyle && !requiresComputedStyle && typeof sampleCell.outerHTML === 'string') {
+        initialMarkup = sampleCell.outerHTML;
+      }
+      args = createExcelFormatItemArgs(
+        grid,
+        sampleCell,
+        item,
+        column,
+        value,
+        rowIndex,
+        sourceColIndex,
+        viewColIndex
+      );
+      if (typeof formatCell === 'function') {
+        formatCell(args);
+      }
+      if (typeof itemFormatter === 'function' && viewColIndex >= 0) {
+        itemFormatter(grid.cells, rowIndex, viewColIndex, sampleCell);
+      }
+      if (hasFormatItem && viewColIndex >= 0 && grid && typeof grid.raiseFormatItem === 'function') {
+        grid.raiseFormatItem(args);
+      }
+      if (requiresComputedStyle || initialMarkup == null || sampleCell.outerHTML !== initialMarkup) {
+        fromCell = getExcelStyleFromComputedCell(sampleCell);
+        if (fromCell) {
+          style = fromCell;
+        }
+      } else if (column.color) {
+        style = { color: cssColorToExcelColor(column.color) };
+      }
+    } else if (column && column.color) {
+      style = { color: cssColorToExcelColor(column.color) };
     }
     if (typeof customStyle === 'function') {
       override = customStyle({
@@ -10825,7 +11409,8 @@ function createExcelStyleResolver(options) {
         column: column,
         value: value,
         rowIndex: rowIndex,
-        colIndex: colIndex,
+        colIndex: sourceColIndex,
+        viewCol: viewColIndex,
         style: style || {}
       });
       if (override) {
@@ -10844,18 +11429,63 @@ function createExcelStyleResolver(options) {
   return resolver;
 }
 
+function hasExcelFormatItemHandlers(grid) {
+  var formatItemEvent = grid && grid.formatItem;
+  var eventHandlers = grid && grid.events && grid.events.formatItem;
+  if (Array.isArray(eventHandlers) && eventHandlers.length) {
+    return true;
+  }
+  if (formatItemEvent && typeof formatItemEvent._hasHandlers === 'function' &&
+      formatItemEvent._hasHandlers()) {
+    return true;
+  }
+  return false;
+}
+
+function createExcelFormatItemArgs(grid, cell, item, column, value, rowIndex, colIndex, viewCol) {
+  if (grid && typeof grid.createFormatItemEventArgs === 'function') {
+    return grid.createFormatItemEventArgs(grid.cells, cell, rowIndex, colIndex, {
+      item: item,
+      column: column,
+      value: value,
+      viewCol: viewCol
+    });
+  }
+  return {
+    grid: grid,
+    panel: grid ? grid.cells : null,
+    cell: cell,
+    item: item,
+    data: item,
+    column: column,
+    value: value,
+    row: rowIndex,
+    rowIndex: rowIndex,
+    col: colIndex,
+    colIndex: colIndex,
+    viewCol: viewCol
+  };
+}
+
 function getExcelStyleFromComputedCell(cell) {
   var computed = window.getComputedStyle(cell);
+  var textTarget = findExcelTextStyleTarget(cell);
+  var textComputed = textTarget === cell ? computed : window.getComputedStyle(textTarget);
   var style = {};
-  var color = cssColorToExcelColor(computed.color);
+  var color = cssColorToExcelColor(textComputed.color);
   var backgroundColor = cssColorToExcelColor(computed.backgroundColor);
+  var textBackgroundColor = textTarget === cell ? '' :
+    cssColorToExcelColor(textComputed.backgroundColor);
+  if ((!backgroundColor || backgroundColor === 'FFFFFFFF') && textBackgroundColor) {
+    backgroundColor = textBackgroundColor;
+  }
   if (color && color !== 'FF1F2937' && color !== 'FF111827') {
     style.color = color;
   }
   if (backgroundColor && backgroundColor !== 'FFFFFFFF') {
     style.backgroundColor = backgroundColor;
   }
-  if (Number(computed.fontWeight) >= 600 || computed.fontWeight === 'bold') {
+  if (Number(textComputed.fontWeight) >= 600 || textComputed.fontWeight === 'bold') {
     style.bold = true;
   }
   if (computed.textAlign === 'right' || computed.justifyContent === 'flex-end') {
@@ -10864,6 +11494,33 @@ function getExcelStyleFromComputedCell(cell) {
     style.align = 'center';
   }
   return Object.keys(style).length ? style : null;
+}
+
+function findExcelTextStyleTarget(cell) {
+  var target = findFirstTextParent(cell);
+  return target || cell;
+}
+
+function findFirstTextParent(node) {
+  var child;
+  var found;
+  var i;
+  if (!node || !node.childNodes) {
+    return null;
+  }
+  for (i = 0; i < node.childNodes.length; i += 1) {
+    child = node.childNodes[i];
+    if (child.nodeType === 3 && String(child.nodeValue || '').trim()) {
+      return child.parentElement || child.parentNode || node;
+    }
+    if (child.nodeType === 1) {
+      found = findFirstTextParent(child);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
 }
 
 function createZip(files) {
@@ -11053,6 +11710,10 @@ function getSizeLayerWidth(fixedLeftWidth, frozenWidth, scrollableWidth, frozenR
   return Math.max(0, fixedLeftWidth + frozenWidth + scrollableWidth + frozenRightWidth);
 }
 
+function getSizeLayerHeight(totalHeight, footerHeight, horizontalOverlayInset) {
+  return Math.max(0, totalHeight + footerHeight + horizontalOverlayInset);
+}
+
 function installFabGridView(FabGrid, context) {
   var CellType = context.CellType;
   var DEFAULT_OPTIONS = context.DEFAULT_OPTIONS;
@@ -11085,6 +11746,7 @@ function installFabGridView(FabGrid, context) {
   var normalizeGridOptions = context.normalizeGridOptions;
   var normalizeJustifyContent = context.normalizeJustifyContent;
   var normalizeNonNegativeInteger = context.normalizeNonNegativeInteger;
+  var normalizeNumberValue = context.normalizeNumberValue;
   var normalizePositiveNumber = context.normalizePositiveNumber;
   var normalizeTextAlign = context.normalizeTextAlign;
   var shouldUseThousandsSeparator = context.shouldUseThousandsSeparator;
@@ -11115,6 +11777,104 @@ function installFabGridView(FabGrid, context) {
     scale: true,
     'box-sizing': true
   };
+
+  //2026.10.22 by codex, accept finite positive decimal star weights only.
+  function getStarColumnWeight(width) {
+    var match = typeof width === 'string' && /^\s*((?:\d+(?:\.\d*)?|\.\d+)?)\*\s*$/.exec(width);
+    var weight = match ? (match[1] ? Number(match[1]) : 1) : 0;
+    return isFinite(weight) && weight > 0 ? weight : 0;
+  }
+
+  //2026.10.22 by codex, resolve coupled scrollbar occupancy independently of stale content sizes.
+  function getStarSizingViewportWidth(grid, minimumContentWidth) {
+    var scroll = grid.bodyScroll;
+    var gutters;
+    var customGutter;
+    var width;
+    var height;
+    var contentHeight;
+    var vertical = false;
+    var horizontal = false;
+    var i;
+    if (!scroll) {
+      return 0;
+    }
+    if (grid.body) {
+      grid.syncHeaderLayout();
+      grid.body.style.bottom = grid.getPaginationHeight() + 'px';
+    }
+    width = toNumber(scroll.offsetWidth, scroll.clientWidth);
+    height = toNumber(scroll.offsetHeight, scroll.clientHeight);
+    gutters = grid.getNativeScrollbarGutters();
+    customGutter = grid.root ?
+      Math.max(0, parseFloat(window.getComputedStyle(grid.root).getPropertyValue('--fg-scrollbar-size')) || 0) : 0;
+    contentHeight = (grid.view || []).length * grid.options.rowHeight + grid.getFooterHeight();
+    for (i = 0; i < 3; i += 1) {
+      horizontal = minimumContentWidth > width - (vertical ? Math.max(gutters.width, customGutter) : 0);
+      vertical = contentHeight > height - (horizontal ? Math.max(gutters.height, customGutter) : 0);
+    }
+    return Math.max(0, width - (vertical ? Math.max(gutters.width, customGutter) : 0));
+  }
+
+  //2026.10.22 by codex, distribute remaining pixels while retaining star definitions and global limits.
+  function resolveStarColumnWidths(grid, columns) {
+    var stars = [];
+    var fixedWidth = 0;
+    var minimum = Math.ceil(grid.options.columnMinWidth);
+    var maximumWeight = 0;
+    var totalWeight = 0;
+    var remaining;
+    var weight;
+    var column;
+    var i;
+    var used = 0;
+    var cumulativeWeight = 0;
+    var boundary;
+    for (i = 0; i < columns.length; i += 1) {
+      column = columns[i];
+      weight = getStarColumnWeight(column.width);
+      if (weight) {
+        stars.push({ column: column, weight: weight, index: i });
+        maximumWeight = Math.max(maximumWeight, weight);
+        column._starSized = true;
+      } else {
+        if (column._starSized) {
+          column._width = Math.max(1, toNumber(column.width, grid.options.columnMinWidth));
+          column._starSized = false;
+        }
+        fixedWidth += column._width;
+      }
+    }
+    grid._hasStarColumns = stars.length > 0;
+    if (!stars.length) {
+      grid._starSizingLayoutPending = false;
+      return;
+    }
+    grid._starSizingLayoutPending = !grid.bodyScroll;
+    fixedWidth += grid.getFixedLeftWidth();
+    remaining = Math.max(minimum * stars.length, Math.floor(
+      getStarSizingViewportWidth(grid, fixedWidth + minimum * stars.length) - fixedWidth
+    ));
+    for (i = 0; i < stars.length; i += 1) {
+      stars[i].weight /= maximumWeight;
+      totalWeight += stars[i].weight;
+    }
+    stars.sort(function(a, b) { return a.weight - b.weight || a.index - b.index; });
+    for (i = 0; i < stars.length; i += 1) {
+      if (remaining * (stars[i].weight / totalWeight) >= minimum) {
+        break;
+      }
+      stars[i].column._width = minimum;
+      remaining -= minimum;
+      totalWeight -= stars[i].weight;
+    }
+    for (; i < stars.length; i += 1) {
+      cumulativeWeight += stars[i].weight;
+      boundary = i === stars.length - 1 ? remaining : Math.floor(remaining * (cumulativeWeight / totalWeight));
+      stars[i].column._width = boundary - used;
+      used = boundary;
+    }
+  }
 
   function captureCellInlineStyle(style) {
     var declarations = Object.create(null);
@@ -11341,9 +12101,6 @@ function installFabGridView(FabGrid, context) {
 
     for (i = 0; i < visibleColumns.length; i += 1) {
       visibleColumns[i]._viewIndex = i;
-      visibleColumns[i]._left = left;
-      this.columnOffsets.push(left);
-      left += visibleColumns[i]._width;
     }
 
     this._visibleColumnHeaderDepth = 1;
@@ -11371,6 +12128,12 @@ function installFabGridView(FabGrid, context) {
       }
     }
 
+    resolveStarColumnWidths(this, visibleColumns);
+    for (i = 0; i < visibleColumns.length; i += 1) {
+      visibleColumns[i]._left = left;
+      this.columnOffsets.push(left);
+      left += visibleColumns[i]._width;
+    }
     this.totalWidth = left;
     this.scrollableColumnEnd = Math.max(frozenCount, visibleColumns.length - frozenRightCount);
     this.frozenWidth = frozenCount > 0 ? visibleColumns[frozenCount - 1]._left + visibleColumns[frozenCount - 1]._width : 0;
@@ -11421,6 +12184,9 @@ function installFabGridView(FabGrid, context) {
   };
 
   FabGrid.prototype.handleScroll = function() {
+    if (typeof this._isHostLayoutHidden === 'function' && this._isHostLayoutHidden()) {
+      return;
+    }
     var previousTop = this.scrollState ? this.scrollState.top : this.bodyScroll.scrollTop;
     var previousLeft = this.scrollState ? this.scrollState.left : this.bodyScroll.scrollLeft;
     var verticalChanged;
@@ -11475,7 +12241,7 @@ function installFabGridView(FabGrid, context) {
   FabGrid.prototype.updateScrollState = function() {
     var top = this.bodyScroll ? this.bodyScroll.scrollTop : 0;
     var left = this.bodyScroll ? this.bodyScroll.scrollLeft : 0;
-    var rowHeight = Math.max(1, toNumber(this.options.rowHeight, 32));
+    var rowHeight = Math.max(1, toNumber(this.options.rowHeight, DEFAULT_OPTIONS.rowHeight));
     var maxExtraRows = Math.max(0, toNumber(this.options.fastScrollOverscanRows, 64));
     var rowDelta = Math.ceil(Math.abs(top - this.scrollState.top) / rowHeight);
     var targetExtraRows = Math.min(maxExtraRows, rowDelta * 2);
@@ -11595,7 +12361,7 @@ function installFabGridView(FabGrid, context) {
         scrollbarGutterSize;
       bodyPaneBottom = footerOffsetBottom + footerHeight;
     }
-    trackHeight = Math.max(0, metrics.height + scrollbarGutterSize - bodyPaneBottom);
+    trackHeight = Math.max(0, this.bodyScroll.offsetHeight - bodyPaneBottom);
     contentHeight = Math.max(0, metrics.contentHeight);
     maxScrollTop = Math.max(0, totalHeight - contentHeight);
     if (trackHeight <= 0 || maxScrollTop <= 0) {
@@ -11965,6 +12731,7 @@ function installFabGridView(FabGrid, context) {
     var renderStaticColumns;
     var renderFooterColumns;
     var sizeLayerHeight;
+    var horizontalScrollbarOverlayInset;
     var contentHeightChanged;
 
     if (this.disposed) {
@@ -11975,15 +12742,21 @@ function installFabGridView(FabGrid, context) {
       if (skipLayout !== true) {
         this._updatePendingSkipLayout = false;
       }
+      if (scrollOnly !== true) {
+        this._updatePendingScrollOnly = false;
+      }
       return;
     }
 
     if (this.emit('updatingView', {}) === false) {
       return false;
     }
+    if (this._starSizingLayoutPending) {
+      skipLayout = false;
+    }
     if (skipLayout === true) {
       this._layoutReadyForRender = false;
-    } else if (this._layoutReadyForRender) {
+    } else if (this._layoutReadyForRender && !this._starSizingLayoutPending) {
       this._layoutReadyForRender = false;
     } else {
       if (this.updateLayout() === false) {
@@ -12001,6 +12774,7 @@ function installFabGridView(FabGrid, context) {
     this.body.style.bottom = paginationHeight + 'px';
     metrics = this.getViewportMetrics();
     scrollbarGutterSize = this.getScrollbarGutterSize();
+    horizontalScrollbarOverlayInset = this.getHorizontalScrollbarOverlayInset();
     verticalScrollbarGutterSize = this.getVerticalScrollbarGutterSize();
     this.root.style.setProperty('--fg-scrollbar-gutter-size', scrollbarGutterSize + 'px');
     rowHeaderWidth = this.getRowHeaderWidth();
@@ -12032,7 +12806,11 @@ function installFabGridView(FabGrid, context) {
       this.scrollableWidth,
       this.frozenRightWidth
     ) + 'px';
-    sizeLayerHeight = (totalHeight + footerHeight) + 'px';
+    sizeLayerHeight = getSizeLayerHeight(
+      totalHeight,
+      footerHeight,
+      horizontalScrollbarOverlayInset
+    ) + 'px';
     contentHeightChanged = this.sizeLayer.style.height !== sizeLayerHeight;
     this.sizeLayer.style.height = sizeLayerHeight;
     // Clamp before the browser dispatches its delayed scroll event after resizing.
@@ -12124,8 +12902,6 @@ function installFabGridView(FabGrid, context) {
     if (skipLayout !== true) {
       this.renderPagination();
     }
-    this.empty.style.display = this.view.length ? 'none' : 'flex';
-
     this.emit('viewportChanged', {
       rowStart: rowRange.start,
       rowEnd: rowRange.end,
@@ -12159,7 +12935,17 @@ function installFabGridView(FabGrid, context) {
   FabGrid.prototype.getScrollableContentHeight = function() {
     var height = this.bodyScroll ? this.bodyScroll.clientHeight : 0;
     height -= this.getFooterHeight();
+    height -= this.getHorizontalScrollbarOverlayInset();
     return Math.max(0, height);
+  };
+
+  FabGrid.prototype.getHorizontalScrollbarOverlayInset = function() {
+    var nativeGutter;
+    if (!this.bodyScroll) {
+      return 0;
+    }
+    nativeGutter = Math.max(0, this.bodyScroll.offsetHeight - this.bodyScroll.clientHeight);
+    return Math.max(0, this.getScrollbarGutterSize() - nativeGutter);
   };
 
   FabGrid.prototype.getRowRange = function(metrics) {
@@ -12911,6 +13697,7 @@ function installFabGridView(FabGrid, context) {
     if (this.isUpdating) {
       this._updatePendingRender = true;
       this._updatePendingSkipLayout = false;
+      this._updatePendingScrollOnly = false;
       return true;
     }
     this.renderFooterRowHeaders();
@@ -13032,6 +13819,30 @@ function installFabGridView(FabGrid, context) {
     cell.style.height = this.getVisibleRowHeight(top) + 'px';
   };
 
+  FabGrid.prototype.updateReusedRowHeaderCell = function(cell, rowIndex) {
+    this.updateFixedRowCellPosition(cell, rowIndex);
+    cell.classList.toggle('fg-row-hovered', this.hoverRow === rowIndex);
+    cell.classList.toggle('fg-row-selected', this.shouldHighlightRow(rowIndex));
+    if (this._isRowHeaderCellSelected(rowIndex)) {
+      cell.setAttribute('aria-selected', 'true');
+    } else {
+      cell.removeAttribute('aria-selected');
+    }
+  };
+
+  FabGrid.prototype.updateReusedSelectionCell = function(cell, rowIndex) {
+    var row = this.view[rowIndex];
+    var checkbox = cell.querySelector('.fg-selection-check');
+    var groupSelectionState = this.isRowGroup(row) ? this.getRowGroupSelectionState(row) : null;
+    this.updateFixedRowCellPosition(cell, rowIndex);
+    cell.classList.toggle('fg-row-hovered', this.hoverRow === rowIndex);
+    cell.classList.toggle('fg-row-selected', this.shouldHighlightRow(rowIndex));
+    if (checkbox) {
+      checkbox.checked = groupSelectionState ? groupSelectionState.checked : this.isRowSelected(rowIndex);
+      checkbox.indeterminate = groupSelectionState ? groupSelectionState.indeterminate : false;
+    }
+  };
+
   FabGrid.prototype.renderRowHeaders = function(rowRange, reuseExisting) {
     var fragment = document.createDocumentFragment();
     var descriptors;
@@ -13051,7 +13862,7 @@ function installFabGridView(FabGrid, context) {
       stats = this.reconcileRenderedLayer(this.rowHeaderLayer, descriptors, function(descriptor) {
         return self.createRowHeaderCell(descriptor.row);
       }, function(existingCell, descriptor) {
-        self.updateFixedRowCellPosition(existingCell, descriptor.row);
+        self.updateReusedRowHeaderCell(existingCell, descriptor.row);
       });
       this._accumulateScrollRenderStats(stats);
       return;
@@ -13094,7 +13905,7 @@ function installFabGridView(FabGrid, context) {
       stats = this.reconcileRenderedLayer(this.selectionLayer, descriptors, function(descriptor) {
         return self.createSelectionCell(descriptor.row);
       }, function(existingCell, descriptor) {
-        self.updateFixedRowCellPosition(existingCell, descriptor.row);
+        self.updateReusedSelectionCell(existingCell, descriptor.row);
       });
       this._accumulateScrollRenderStats(stats);
       return;
@@ -13224,7 +14035,10 @@ function installFabGridView(FabGrid, context) {
     var excelFilterActive = this.isExcelFilterActive(column);
     var headerText = this.getHeaderCellText(column);
     var headerTextWidth;
-    var headerContentWidth;
+    var headerBaseContentWidth;
+    var headerInlineContentWidth;
+    var headerAvailableWidth = Math.max(0, column._width - 1);
+    var filterMode = getActiveFilterMode(this.options);
     var headerDepth = toNumber(column._headerDepth, 0);
     var titleHeight = this.getColumnHeaderTitleHeight(column);
 
@@ -13242,17 +14056,16 @@ function installFabGridView(FabGrid, context) {
     cell.setAttribute('data-header-title-height', titleHeight);
     cell.setAttribute('data-frozen', frozen ? '1' : '0');
     title.className = 'fg-header-title' +
-      (getActiveFilterMode(this.options) ? ' fg-header-title-filterable' : '') +
+      (filterMode ? ' fg-header-title-filterable' : '') +
       (sortDirection ? ' fg-header-title-sorted' : '');
-    if (getActiveFilterMode(this.options)) {
-      headerTextWidth = this.measureAutoSizeText(headerText, textMeasureContext);
-      headerContentWidth = headerTextWidth + (column.align === 'right' ? 0 : 13);
-      if (headerContentWidth + 30 > column._width) {
-        title.className += ' fg-header-title-filter-narrow';
-        if (column.align === 'right' && headerTextWidth + 13 <= column._width) {
-          title.className += ' fg-header-title-filter-right-inset';
-        }
-      }
+    headerTextWidth = this.measureAutoSizeText(headerText, textMeasureContext);
+    headerBaseContentWidth = headerTextWidth + (filterMode ? 30 : 20);
+    headerInlineContentWidth = headerBaseContentWidth + (sortDirection ? 13 : 0);
+    if (headerBaseContentWidth > headerAvailableWidth) {
+      title.className += ' fg-header-title-compact';
+    }
+    if (filterMode && sortDirection && headerInlineContentWidth > headerAvailableWidth) {
+      title.className += ' fg-header-title-filter-stacked';
     }
     title.style.height = titleHeight + 'px';
     label.className = 'fg-header-label';
@@ -13269,11 +14082,11 @@ function installFabGridView(FabGrid, context) {
     sortWrap.appendChild(sort);
     title.appendChild(sortWrap);
     cell.appendChild(title);
-    if (getActiveFilterMode(this.options)) {
+    if (filterMode) {
       filterIcon.className = 'fg-filter-icon' +
-        (getActiveFilterMode(this.options) === 'searchRow' && searchOperator ? ' fg-filter-icon-active' : '') +
-        (getActiveFilterMode(this.options) === 'excel' && excelFilterActive ? ' fg-filter-icon-excel-active' : '');
-      filterIcon.textContent = getActiveFilterMode(this.options) === 'searchRow' && searchOperator ? getColumnSearchOperatorSymbol(searchOperator) : '';
+        (filterMode === 'searchRow' && searchOperator ? ' fg-filter-icon-active' : '') +
+        (filterMode === 'excel' && excelFilterActive ? ' fg-filter-icon-excel-active' : '');
+      filterIcon.textContent = filterMode === 'searchRow' && searchOperator ? getColumnSearchOperatorSymbol(searchOperator) : '';
       filterIcon.setAttribute('data-col', column._viewIndex);
       filterIcon.setAttribute('role', 'button');
       filterIcon.setAttribute('aria-label', this.getText('filter.openMenu', { column: headerText }));
@@ -13281,7 +14094,7 @@ function installFabGridView(FabGrid, context) {
       filterIcon.setAttribute('aria-expanded', this.filterMenuColumn === column && this.isFilterMenuOpen() ? 'true' : 'false');
       title.appendChild(filterIcon);
     }
-    if (getActiveFilterMode(this.options) === 'searchRow') {
+    if (filterMode === 'searchRow') {
       searchEditorConfig = getColumnEditorConfig(column);
       searchIcons = getColumnSearchIconConfigs(column);
       search = document.createElement('span');
@@ -13294,7 +14107,7 @@ function installFabGridView(FabGrid, context) {
         (isDateLikeEditorType(searchEditorConfig.type) || searchEditorConfig.type === 'time' ? 'numeric' : 'search');
       input.value = this.getColumnSearchValue(column);
       input.style.textAlign = normalizeTextAlign(column.align);
-      input.style.paddingRight = searchIcons.length ? (getIconConfigWidth(searchIcons, 22) + 8) + 'px' : '';
+      input.style.paddingRight = searchIcons.length ? (getIconConfigWidth(searchIcons, 22) + 7) + 'px' : '';
       input.setAttribute('data-col', column._viewIndex);
       input.setAttribute('aria-label', this.getHeaderCellText(column));
       input.setAttribute('autocomplete', 'off');
@@ -13305,7 +14118,7 @@ function installFabGridView(FabGrid, context) {
       this.renderHeaderSearchIcons(search, column, searchIcons);
       cell.appendChild(search);
     }
-    if (this.options.allowResizing) {
+    if (this.options.allowResizing && this._isColumnResizable(column)) {
       cell.appendChild(resize);
     }
     this.raiseFormatItem(this.createFormatItemEventArgs(this.columnHeaders, cell, 0, column._index, {
@@ -13450,12 +14263,49 @@ function installFabGridView(FabGrid, context) {
     return descriptors;
   };
 
-  FabGrid.prototype.updateReusedBodyCellPosition = function(cell, descriptor) {
+  FabGrid.prototype.updateReusedBodyCell = function(cell, descriptor, selectionRange) {
+    var row = this.view[descriptor.row];
+    var column = this.visibleColumns[descriptor.col];
+    var inRange;
+    var isFirstPane;
+    var isLastPane;
+    var isSelected;
     var viewportTop = descriptor.row * this.options.rowHeight - this.bodyScroll.scrollTop;
     cell.style.top = descriptor.pane === 'scroll' ?
       descriptor.row * this.options.rowHeight + 'px' :
       viewportTop + 'px';
     cell.style.height = this.getVisibleRowHeight(viewportTop) + 'px';
+    if (descriptor.group) {
+      isSelected = this.shouldHighlightRow(descriptor.row);
+      isFirstPane = descriptor.pane === 'left' ||
+        descriptor.pane === 'scroll' && !this.frozenWidth ||
+        descriptor.pane === 'right' && !this.frozenWidth && !this.scrollableWidth;
+      isLastPane = descriptor.pane === 'right' ||
+        descriptor.pane === 'scroll' && !this.frozenRightWidth ||
+        descriptor.pane === 'left' && !this.scrollableWidth && !this.frozenRightWidth;
+      cell.classList.toggle('fg-row-group-selected', isSelected);
+      cell.classList.toggle('fg-row-group-selected-start', isSelected && isFirstPane);
+      cell.classList.toggle('fg-row-group-selected-end', isSelected && isLastPane);
+      return;
+    }
+    inRange = !!selectionRange && !this.isRowGroupFooter(row) &&
+      descriptor.row >= selectionRange.row && descriptor.row <= selectionRange.row2 &&
+      descriptor.col >= selectionRange.col && descriptor.col <= selectionRange.col2;
+    cell.classList.toggle('fg-row-hovered', this.hoverRow === descriptor.row);
+    cell.classList.toggle('fg-row-selected', this.shouldHighlightRow(descriptor.row));
+    cell.classList.toggle('fg-selected', this.selection.row === descriptor.row && this.selection.col === descriptor.col);
+    cell.classList.toggle('fg-range-selected', inRange);
+    cell.classList.toggle('fg-range-top', inRange && descriptor.row === selectionRange.row);
+    cell.classList.toggle('fg-range-bottom', inRange && descriptor.row === selectionRange.row2);
+    cell.classList.toggle('fg-range-left', inRange && descriptor.col === selectionRange.col);
+    cell.classList.toggle('fg-range-right', inRange && descriptor.col === selectionRange.col2);
+    if (this.getCellValidationError(row, column)) {
+      cell.classList.add('fg-cell-invalid');
+      cell.setAttribute('aria-invalid', 'true');
+    } else {
+      cell.classList.remove('fg-cell-invalid');
+      cell.removeAttribute('aria-invalid');
+    }
   };
 
   FabGrid.prototype.reconcileBodyLayer = function(layer, rowRange, colRange, pane, selectionRange) {
@@ -13467,7 +14317,7 @@ function installFabGridView(FabGrid, context) {
       }
       return self.createBodyCell(descriptor.row, descriptor.col, descriptor.pane, selectionRange);
     }, function(cell, descriptor) {
-      self.updateReusedBodyCellPosition(cell, descriptor);
+      self.updateReusedBodyCell(cell, descriptor, selectionRange);
     });
   };
 
@@ -13789,6 +14639,7 @@ function installFabGridView(FabGrid, context) {
   FabGrid.prototype.getCellDisplayText = function(item, column, value) {
     var text = value == null ? '' : String(value);
     var editorConfig = getColumnEditorConfig(column);
+    var number;
     if (this.isRowGroupFooter(item)) {
       text = column.aggregate ? this.formatAggregateValue(value, column, item.items) : '';
       return text == null ? '' : String(text);
@@ -13796,9 +14647,12 @@ function installFabGridView(FabGrid, context) {
     if (editorConfig.type === 'combo') {
       text = getComboboxTextByValue(value, editorConfig);
     }
-    if (column.dataType === 'number' && value != null && value !== '' &&
-      (shouldUseThousandsSeparator(column) || getNumberPrecision(column) != null)) {
-      text = formatNumberDisplayText(value, column);
+    if (column.dataType === 'number') {
+      number = normalizeNumberValue(value);
+      if (number != null) {
+        text = shouldUseThousandsSeparator(column) || getNumberPrecision(column) != null ?
+          formatNumberDisplayText(number, column) : String(number);
+      }
     }
     if (editorConfig.type === 'time' && getEditorMask(column)) {
       text = formatMaskText(value, getMaskOptions(column, getEditorMask(column)));
@@ -13890,12 +14744,10 @@ function installFabGridView(FabGrid, context) {
     var templateApplied = this.applyCellTemplate(cell, item, column, value, text, rowIndex);
     var args;
     if (!templateApplied) {
-      if (this.isRowGroupFooter(item)) {
-        cell.textContent = text;
-      } else if (editorConfig.type === 'color' && typeof column.formatter !== 'function') {
+      if (!this.isRowGroupFooter(item) && editorConfig.type === 'color' && typeof column.formatter !== 'function') {
         this.renderColorCellContent(cell, text);
       } else {
-        cell.textContent = text;
+        cell.textContent = text.replace(/\r\n?|\n/g, ' ');
       }
     }
     args = this.createFormatItemEventArgs(this.cells, cell, rowIndex, column._index, {
@@ -13913,6 +14765,66 @@ function installFabGridView(FabGrid, context) {
       }
     }
     this.raiseFormatItem(args);
+    this.queueCellOverflowCheck(cell);
+  };
+
+  FabGrid.prototype.isCellContentOverflowing = function(cell) {
+    var target;
+    if (!cell || !cell.classList) {
+      return false;
+    }
+    target = typeof cell.querySelector === 'function' ?
+      cell.querySelector('.fg-cell-maker, .fg-tree-cell-content') : null;
+    target = target || cell;
+    return target.scrollWidth > target.clientWidth;
+  };
+
+  FabGrid.prototype.updateCellOverflowState = function(cell) {
+    var overflowed;
+    if (!cell || !cell.classList) {
+      return false;
+    }
+    overflowed = this.isCellContentOverflowing(cell);
+    cell.classList.toggle('fg-cell-content-overflow', overflowed);
+    return overflowed;
+  };
+
+  FabGrid.prototype.flushCellOverflowChecks = function() {
+    var cells = this._cellOverflowCheckQueue || [];
+    var checks = [];
+    var i;
+    this._cellOverflowCheckQueue = [];
+    this.cellOverflowRaf = 0;
+    if (this.disposed) {
+      return;
+    }
+    for (i = 0; i < cells.length; i += 1) {
+      if (!this.root || typeof this.root.contains !== 'function' || this.root.contains(cells[i])) {
+        checks.push({
+          cell: cells[i],
+          overflowed: this.isCellContentOverflowing(cells[i])
+        });
+      }
+    }
+    for (i = 0; i < checks.length; i += 1) {
+      checks[i].cell.classList.toggle('fg-cell-content-overflow', checks[i].overflowed);
+    }
+  };
+
+  FabGrid.prototype.queueCellOverflowCheck = function(cell) {
+    var self = this;
+    if (!cell || !cell.classList || this.disposed) {
+      return;
+    }
+    cell.classList.remove('fg-cell-content-overflow');
+    this._cellOverflowCheckQueue = this._cellOverflowCheckQueue || [];
+    this._cellOverflowCheckQueue.push(cell);
+    if (this.cellOverflowRaf || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+    this.cellOverflowRaf = requestAnimationFrame(function() {
+      self.flushCellOverflowChecks();
+    });
   };
 
   FabGrid.prototype.getCellTemplateRenderer = function(column) {
@@ -13956,7 +14868,13 @@ function installFabGridView(FabGrid, context) {
       result = renderer(ctx, cell);
     }
     if (result != null) {
-      cell.innerHTML = String(result);
+      result = String(result);
+      // Preserve HTML and entity parsing while avoiding it for plain text cells.
+      if (result.indexOf('<') < 0 && result.indexOf('&') < 0) {
+        cell.textContent = result;
+      } else {
+        cell.innerHTML = result;
+      }
     }
     return true;
   };
@@ -14012,9 +14930,39 @@ function installFabGridFilterUi(FabGrid, context) {
   var hasClass = context.hasClass;
   var isDateLikeEditorType = context.isDateLikeEditorType;
   var normalizeColorValue = context.normalizeColorValue;
+  var normalizeNumberValue = context.normalizeNumberValue;
+  var rowMatchesExcelFilters = context.rowMatchesExcelFilters;
   var sanitizeDateEditorText = context.sanitizeDateEditorText;
   var toNumber = context.toNumber;
   var trimText = context.trimText;
+
+  function matchesExcelFilterSearch(item, searchText) {
+    var search = String(searchText || '').toLowerCase();
+    var label = item && item.label != null ? String(item.label) : '';
+    return !search || label.toLowerCase().indexOf(search) >= 0;
+  }
+
+  function hasConfiguredRowGroups(grid) {
+    var groups = grid && grid.options && Array.isArray(grid.options.rowGroups) ? grid.options.rowGroups : [];
+    var i;
+    for (i = 0; i < groups.length; i += 1) {
+      if (groups[i]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hasExpandedRowGroups(grid) {
+    var rows = grid && Array.isArray(grid.view) ? grid.view : [];
+    var i;
+    for (i = 0; i < rows.length; i += 1) {
+      if (grid.isRowGroup(rows[i]) && !rows[i].collapsed) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   FabGrid.prototype.bindPopupDocumentEvents = function() {
     if (this.popupDocumentEventsBound || this.disposed) {
@@ -14059,10 +15007,14 @@ function installFabGridFilterUi(FabGrid, context) {
   };
 
   FabGrid.prototype.handleFilterMenuViewportChange = function(event) {
-    if (!this.isFilterMenuOpen() || !hasClass(this.filterMenu, 'fg-excel-filter-menu')) {
-      return;
+    var eventTarget = event && event.target;
+    var hasNodeTarget = eventTarget && typeof eventTarget.nodeType === 'number';
+    if (this.isTopLeftMenuOpen() && this.topLeftMenuAnchor &&
+      !(hasNodeTarget && this.topLeftMenu.contains(eventTarget))) {
+      this.positionTopLeftMenu(this.topLeftMenuAnchor.clientX, this.topLeftMenuAnchor.clientY);
     }
-    if (event && event.target && this.filterMenu.contains(event.target)) {
+    if (!this.isFilterMenuOpen() || !hasClass(this.filterMenu, 'fg-excel-filter-menu') ||
+      (hasNodeTarget && this.filterMenu.contains(eventTarget))) {
       return;
     }
     this.positionFilterMenu(this.filterMenuAnchor);
@@ -14076,6 +15028,45 @@ function installFabGridFilterUi(FabGrid, context) {
     return document.body || this.root;
   };
 
+  FabGrid.prototype.getPortalPopupZIndex = function(popup) {
+    var node = this.root;
+    var popupStyle;
+    var nodeStyle;
+    var value;
+    var zIndex = 0;
+    if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+      return zIndex;
+    }
+    if (popup) {
+      popupStyle = window.getComputedStyle(popup);
+      value = parseInt(popupStyle && popupStyle.zIndex, 10);
+      if (Number.isFinite(value)) {
+        zIndex = Math.max(zIndex, value);
+      }
+    }
+    while (node) {
+      nodeStyle = window.getComputedStyle(node);
+      value = parseInt(nodeStyle && nodeStyle.zIndex, 10);
+      if (Number.isFinite(value)) {
+        zIndex = Math.max(zIndex, value + 1);
+      }
+      node = node.parentElement;
+    }
+    return zIndex;
+  };
+
+  FabGrid.prototype.syncPortalPopupZIndex = function(popup) {
+    var zIndex;
+    if (!popup || !popup.style) {
+      return;
+    }
+    popup.style.zIndex = '';
+    zIndex = this.getPortalPopupZIndex(popup);
+    if (zIndex > 0) {
+      popup.style.zIndex = String(zIndex);
+    }
+  };
+
   FabGrid.prototype.portalExcelFilterMenu = function() {
     var target;
     if (!this.filterMenu || !hasClass(this.filterMenu, 'fg-excel-filter-menu')) {
@@ -14085,13 +15076,46 @@ function installFabGridFilterUi(FabGrid, context) {
     if (target && this.filterMenu.parentNode !== target) {
       target.appendChild(this.filterMenu);
     }
+    this.syncPortalPopupZIndex(this.filterMenu);
     this.bindFilterMenuViewportEvents();
   };
 
   FabGrid.prototype.restoreFilterMenu = function() {
     this.unbindFilterMenuViewportEvents();
+    if (this.filterMenu && this.filterMenu.style) {
+      this.filterMenu.style.zIndex = '';
+    }
     if (this.filterMenu && this.root && this.filterMenu.parentNode !== this.root) {
       this.root.appendChild(this.filterMenu);
+    }
+  };
+
+  FabGrid.prototype.portalTopLeftMenu = function() {
+    var target;
+    if (!this.topLeftMenu) {
+      return;
+    }
+    target = this.getFilterMenuPortalTarget();
+    if (target && this.topLeftMenu.parentNode !== target) {
+      target.appendChild(this.topLeftMenu);
+    }
+    this.topLeftMenu.classList.add('fg-top-left-menu-portal');
+    this.syncPortalPopupZIndex(this.topLeftMenu);
+    this.bindFilterMenuViewportEvents();
+  };
+
+  FabGrid.prototype.restoreTopLeftMenu = function() {
+    if (this.topLeftMenu) {
+      this.topLeftMenu.classList.remove('fg-top-left-menu-portal');
+      if (this.topLeftMenu.style) {
+        this.topLeftMenu.style.zIndex = '';
+      }
+    }
+    if (this.topLeftMenu && this.root && this.topLeftMenu.parentNode !== this.root) {
+      this.root.appendChild(this.topLeftMenu);
+    }
+    if (!this.isFilterMenuOpen() || !hasClass(this.filterMenu, 'fg-excel-filter-menu')) {
+      this.unbindFilterMenuViewportEvents();
     }
   };
 
@@ -14110,31 +15134,40 @@ function installFabGridFilterUi(FabGrid, context) {
   };
 
   FabGrid.prototype.showTopLeftMenu = function(clientX, clientY, mode) {
-    var rootRect;
-    var menuWidth;
-    var menuHeight;
-    var left;
-    var top;
     if (!this.topLeftMenu) {
       return;
     }
     this.hideFilterMenu();
     this.hideColumnChooser();
     this.topLeftMenuMode = mode || 'grid';
+    this.topLeftMenuAnchor = { clientX: clientX, clientY: clientY };
     this.renderActiveTopLeftMenu();
+    this.portalTopLeftMenu();
     this.topLeftMenu.style.visibility = 'hidden';
     this.topLeftMenu.style.display = 'block';
-    rootRect = this.root.getBoundingClientRect();
-    menuWidth = this.topLeftMenu.offsetWidth;
-    menuHeight = this.topLeftMenu.offsetHeight;
-    left = clientX - rootRect.left;
-    top = clientY - rootRect.top;
-    left = Math.max(2, Math.min(left, rootRect.width - menuWidth - 2));
-    top = Math.max(2, Math.min(top, rootRect.height - menuHeight - 2));
-    this.topLeftMenu.style.left = left + 'px';
-    this.topLeftMenu.style.top = top + 'px';
+    this.positionTopLeftMenu(clientX, clientY);
     this.topLeftMenu.style.visibility = '';
     this.syncPopupDocumentEvents();
+  };
+
+  FabGrid.prototype.positionTopLeftMenu = function(clientX, clientY) {
+    var viewportWidth;
+    var viewportHeight;
+    var menuWidth;
+    var menuHeight;
+    var left;
+    var top;
+    if (!this.topLeftMenu || this.topLeftMenu.style.display !== 'block') {
+      return;
+    }
+    viewportWidth = Math.max(0, window.innerWidth || document.documentElement.clientWidth);
+    viewportHeight = Math.max(0, window.innerHeight || document.documentElement.clientHeight);
+    menuWidth = this.topLeftMenu.offsetWidth;
+    menuHeight = this.topLeftMenu.offsetHeight;
+    left = Math.max(8, Math.min(clientX, viewportWidth - menuWidth - 8));
+    top = Math.max(8, Math.min(clientY, viewportHeight - menuHeight - 8));
+    this.topLeftMenu.style.left = left + 'px';
+    this.topLeftMenu.style.top = top + 'px';
   };
 
   FabGrid.prototype.renderActiveTopLeftMenu = function() {
@@ -14187,6 +15220,15 @@ function installFabGridFilterUi(FabGrid, context) {
         iconClass: 'icon-row-number',
         label: this.getText('topLeftMenu.rowHeaders'),
         children: rowHeaderItems
+      });
+    }
+    if (hasConfiguredRowGroups(this)) {
+      var collapseRowGroups = hasExpandedRowGroups(this);
+      items.push({
+        action: 'toggle-row-groups',
+        iconClass: collapseRowGroups ? 'icon-collapse-all' : 'icon-expand-all',
+        label: this.getText(collapseRowGroups ?
+          'topLeftMenu.collapseAllGroups' : 'topLeftMenu.expandAllGroups')
       });
     }
     items.push(
@@ -14284,6 +15326,8 @@ function installFabGridFilterUi(FabGrid, context) {
     if (this.topLeftMenu) {
       this.topLeftMenu.style.display = 'none';
     }
+    this.topLeftMenuAnchor = null;
+    this.restoreTopLeftMenu();
     this.topLeftMenuMode = null;
     this.syncPopupDocumentEvents();
   };
@@ -14336,6 +15380,10 @@ function installFabGridFilterUi(FabGrid, context) {
     }
     if (action === 'row-headers-cell') {
       this.setShowRowHeaders('cell');
+      return;
+    }
+    if (action === 'toggle-row-groups') {
+      this.toggleAllRowGroups();
       return;
     }
     if (action === 'export-excel') {
@@ -14397,7 +15445,11 @@ function installFabGridFilterUi(FabGrid, context) {
       return;
     }
     if (this.isTopLeftMenuOpen()) {
-      this.renderTopLeftMenu();
+      this.renderActiveTopLeftMenu();
+      this.portalTopLeftMenu();
+      if (this.topLeftMenuAnchor) {
+        this.positionTopLeftMenu(this.topLeftMenuAnchor.clientX, this.topLeftMenuAnchor.clientY);
+      }
     }
     if (this.isFilterMenuOpen() && hasClass(this.filterMenu, 'fg-excel-filter-menu')) {
       this.portalExcelFilterMenu();
@@ -14492,7 +15544,7 @@ function installFabGridFilterUi(FabGrid, context) {
     if (!this.excelFilterDraft || this.excelFilterDraft.column !== column) {
       if (selectedValues) {
         for (i = 0; i < selectedValues.length; i += 1) {
-          selectedKeys[getExcelFilterValueKey(selectedValues[i])] = true;
+          selectedKeys[getExcelFilterValueKey(selectedValues[i], column)] = true;
         }
       } else {
         for (i = 0; i < valueItems.length; i += 1) {
@@ -14551,6 +15603,7 @@ function installFabGridFilterUi(FabGrid, context) {
     var selectAll = document.createElement('input');
     var selectAllText = document.createElement('span');
     var list = document.createElement('div');
+    var firstValueItem = null;
     var item;
     var check;
     var text;
@@ -14584,7 +15637,14 @@ function installFabGridFilterUi(FabGrid, context) {
       text.textContent = this.excelFilterDraft.valueItems[i].label;
       item.appendChild(check);
       item.appendChild(text);
-      list.appendChild(item);
+      if (this.excelFilterDraft.valueItems[i].isBlank) {
+        list.insertBefore(item, firstValueItem);
+      } else {
+        list.appendChild(item);
+        if (!firstValueItem) {
+          firstValueItem = item;
+        }
+      }
     }
 
     pane.appendChild(search);
@@ -14594,7 +15654,7 @@ function installFabGridFilterUi(FabGrid, context) {
   };
 
   FabGrid.prototype.getExcelFilterValueItems = function(column, maxValues) {
-    var rows = this.getExcelFilterRows();
+    var rows = this.getExcelFilterRows(column);
     var seen = createDictionary();
     var result = [];
     var limit = maxValues === Infinity ? Infinity : Math.max(1, toNumber(maxValues, toNumber(this.options.excelFilterMaxValues, 1000)));
@@ -14604,13 +15664,18 @@ function installFabGridFilterUi(FabGrid, context) {
       this.getExcelFilter(column) : (this.excelFilters || {})[cacheKey];
     var merged;
     var value;
+    var number;
     var key;
     var label;
     var i;
     var truncated = false;
     for (i = 0; i < rows.length; i += 1) {
       value = getByBinding(rows[i], column.binding);
-      key = getExcelFilterValueKey(value);
+      number = column.dataType === 'number' ? normalizeNumberValue(value) : null;
+      if (number != null) {
+        value = number;
+      }
+      key = getExcelFilterValueKey(value, column);
       if (seen[key]) {
         continue;
       }
@@ -14623,7 +15688,8 @@ function installFabGridFilterUi(FabGrid, context) {
       result.push({
         key: key,
         value: value,
-        label: label || this.getText('filter.blankValue')
+        label: label || this.getText('filter.blankValue'),
+        isBlank: !label
       });
     }
     result.truncated = truncated;
@@ -14666,8 +15732,12 @@ function installFabGridFilterUi(FabGrid, context) {
     return merged;
   };
 
-  FabGrid.prototype.getExcelFilterRows = function() {
+  FabGrid.prototype.getExcelFilterRows = function(column) {
     var result = [];
+    var filters = createDictionary();
+    var columnKey = column ? getColumnSearchKey(column) : '';
+    var hasOtherFilters = false;
+    var key;
     var self = this;
     function append(rows) {
       var children;
@@ -14683,6 +15753,22 @@ function installFabGridFilterUi(FabGrid, context) {
       }
     }
     append(this.source);
+    if (!column || this.options.remote === true || getActiveFilterMode(this.options) !== 'excel') {
+      return result;
+    }
+    for (key in this.excelFilters || {}) {
+      if (Object.prototype.hasOwnProperty.call(this.excelFilters, key) &&
+        key !== columnKey && this.excelFilters[key]) {
+        filters[key] = this.excelFilters[key];
+        hasOtherFilters = true;
+      }
+    }
+    if (!hasOtherFilters) {
+      return result;
+    }
+    result = result.filter(function(item) {
+      return rowMatchesExcelFilters(item, self.columns, filters);
+    });
     return result;
   };
 
@@ -15034,6 +16120,9 @@ function installFabGridFilterUi(FabGrid, context) {
     }
     valueItems = draft.truncated ? this.getExcelFilterValueItems(draft.column, Infinity) : draft.valueItems;
     for (i = 0; i < valueItems.length; i += 1) {
+      if (!matchesExcelFilterSearch(valueItems[i], draft.search)) {
+        continue;
+      }
       selected = Object.prototype.hasOwnProperty.call(draft.selectedKeys, valueItems[i].key) ?
         draft.selectedKeys[valueItems[i].key] === true : draft.defaultSelected === true;
       if (selected) {
@@ -15224,12 +16313,14 @@ function installFabGridFilterUi(FabGrid, context) {
 
   FabGrid.prototype.handleHeaderSearchCompositionStart = function(event) {
     if (closest(event.target, 'fg-header-search-input')) {
+      this.headerSearchComposing = true;
       this.cancelHeaderSearchTimer();
     }
   };
 
   FabGrid.prototype.handleHeaderSearchCompositionEnd = function(event) {
     if (closest(event.target, 'fg-header-search-input')) {
+      this.headerSearchComposing = false;
       this.handleHeaderSearchInput(event);
     }
   };
@@ -15300,6 +16391,10 @@ function installFabGridFilterUi(FabGrid, context) {
     var column;
     var direction;
     var nextCol;
+    if (this.headerSearchComposing === true || event.isComposing === true ||
+      event.keyCode === 229 || event.which === 229) {
+      return false;
+    }
     if (this.handleMaskedHeaderSearchDelete(event, input)) {
       return true;
     }
@@ -15402,7 +16497,7 @@ function installFabGridFilterUi(FabGrid, context) {
   FabGrid.prototype.handleHeaderSearchComboboxKeyDown = function(event, input) {
     var colIndex;
     var column;
-    if (!input) {
+    if (!input || event.isComposing || event.keyCode === 229 || event.which === 229) {
       return false;
     }
     colIndex = toNumber(input.getAttribute('data-col'), -1);
@@ -15410,36 +16505,17 @@ function installFabGridFilterUi(FabGrid, context) {
     if (!column || getColumnEditorConfig(column).type !== 'combo') {
       return false;
     }
-    if (event.key === 'ArrowDown' && event.altKey) {
+    if ((event.key === 'ArrowDown' && (event.altKey || event.metaKey)) || event.key === 'F4') {
       event.preventDefault();
-      this.showHeaderSearchComboboxPanel(input, column, true);
+      if (!this.isComboboxPanelOpen() || !this.comboboxTarget || this.comboboxTarget.input !== input) {
+        this.showHeaderSearchComboboxPanel(input, column, true);
+      }
       return true;
     }
     if (!this.isComboboxPanelOpen() || !this.comboboxTarget || this.comboboxTarget.input !== input) {
       return false;
     }
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      this.setComboboxActiveIndex(this.comboboxActiveIndex + 1);
-      return true;
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      this.setComboboxActiveIndex(this.comboboxActiveIndex - 1);
-      return true;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      this.selectComboboxActiveOption();
-      return true;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.hideComboboxPanel();
-      input.focus();
-      return true;
-    }
-    return false;
+    return this.comboPopup.handleKeyDown(event, { wrap: false });
   };
 
   FabGrid.prototype.handleHeaderSearchColorKeyDown = function(event, input) {
@@ -15686,6 +16762,7 @@ function installFabGridSelection(FabGrid, context) {
   var setByBinding = context.setByBinding;
   var toNumber = context.toNumber;
   var handledKeyboardEvents = typeof WeakSet === 'function' ? new WeakSet() : null;
+  var AUTO_SEARCH_DELAY = 500;
   var activeKeyboardGridKey = typeof Symbol === 'function' && typeof Symbol.for === 'function' ?
     Symbol.for('fabui.FabGrid.activeKeyboardGrid') :
     '__fabuiFabGridActiveKeyboardGrid__';
@@ -15772,9 +16849,14 @@ function installFabGridSelection(FabGrid, context) {
     return grid.emit('rowSelectionChanging', Object.assign({}, rowArgs)) !== false;
   }
 
-  function raiseRowSelectionEvents(grid, selectionArgs, rowArgs) {
+  function raiseRowSelectionEvents(grid, selectionArgs, rowArgs, suppressSelectedRowChanged) {
     grid.emit('selectionChanged', Object.assign({}, selectionArgs));
-    grid.raiseRowSelectionChanged(Object.assign({}, rowArgs));
+    grid.emit('rowSelectionChanged', Object.assign({}, rowArgs));
+    if (suppressSelectedRowChanged === true) {
+      grid._selectedRowSnapshot = grid.captureSelectedRowChangeState();
+    } else {
+      grid.raiseSelectedRowChanged('selection');
+    }
   }
 
   function adjustColumnScrollIntoView(grid, col) {
@@ -16091,7 +17173,7 @@ function installFabGridSelection(FabGrid, context) {
     if (selectAll) {
       event.preventDefault();
       event.stopPropagation();
-      this.setAllRowsSelected(selectAll.checked);
+      this.setAllRowsSelected(selectAll.checked, true);
       this.root.focus();
       return;
     }
@@ -16100,7 +17182,7 @@ function installFabGridSelection(FabGrid, context) {
       event.preventDefault();
       event.stopPropagation();
       rowIndex = toNumber((selectionCheck || selectionCell).getAttribute('data-row'), 0);
-      this.toggleRowSelection(rowIndex);
+      this.toggleRowSelection(rowIndex, null, true);
       this.root.focus();
       return;
     }
@@ -16146,6 +17228,15 @@ function installFabGridSelection(FabGrid, context) {
         return;
       }
       this._selectVisibleRow(rowIndex, this.selection.col, true);
+      this.root.focus();
+      return;
+    }
+
+    if (!cell && closest(event.target, 'fg-body-scroll') && this.editing) {
+      if (this.finishEditing(true, { restoreFocus: false }) === false) {
+        event.preventDefault();
+        return;
+      }
       this.root.focus();
       return;
     }
@@ -16204,14 +17295,19 @@ function installFabGridSelection(FabGrid, context) {
         this.root.focus();
         return;
       }
-      if (this.shouldEditOnSelect(rowIndex, colIndex)) {
+      //2026.10.07 modify by codex, allow active-cell navigation without changing checked rows.
+      if (this.options.multiSelectRows === true && this.options.selectRowOnCellClick === false) {
+        this._selectVisibleCell(rowIndex, colIndex);
+      } else if (this.shouldEditOnSelect(rowIndex, colIndex)) {
         this._selectVisibleRow(rowIndex, colIndex);
       } else {
         this.toggleRowSelection(rowIndex, colIndex);
       }
       this._scrollVisibleIntoView(rowIndex, colIndex);
       if (this.shouldEditOnSelect(rowIndex, colIndex)) {
-        if (this._startEditingVisible(rowIndex, colIndex)) {
+        if (this._startEditingVisible(rowIndex, colIndex, {
+          selectRow: this.options.multiSelectRows !== true || this.options.selectRowOnCellClick !== false
+        })) {
           return;
         }
       }
@@ -17000,13 +18096,16 @@ function installFabGridSelection(FabGrid, context) {
     if (!cell || !this.options.allowEditing) {
       return;
     }
-    this._startEditingVisible(toNumber(cell.getAttribute('data-row'), 0), toNumber(cell.getAttribute('data-col'), 0));
+    this._startEditingVisible(toNumber(cell.getAttribute('data-row'), 0), toNumber(cell.getAttribute('data-col'), 0), {
+      selectRow: this.options.multiSelectRows !== true || this.options.selectRowOnCellClick !== false
+    });
   };
 
   FabGrid.prototype.handleMouseMove = function(event) {
     var rowHeader = closest(event.target, 'fg-row-header-cell');
     var selectionCell = closest(event.target, 'fg-selection-cell');
     var cell = closest(event.target, 'fg-cell');
+    var previousRow = this.hoverRow;
     var nextRow = null;
     if (rowHeader) {
       nextRow = toNumber(rowHeader.getAttribute('data-row'), null);
@@ -17016,17 +18115,39 @@ function installFabGridSelection(FabGrid, context) {
       nextRow = toNumber(cell.getAttribute('data-row'), null);
     }
     this.updateInvalidTip(cell);
-    if (this.hoverRow !== nextRow) {
+    if (previousRow !== nextRow) {
       this.hoverRow = nextRow;
-      this.renderVisibleRows();
+      this.updateHoveredRowClasses(previousRow, false);
+      this.updateHoveredRowClasses(nextRow, true);
     }
   };
 
   FabGrid.prototype.handleMouseLeave = function() {
+    var previousRow = this.hoverRow;
     this.hideInvalidTip();
-    if (this.hoverRow !== null) {
+    if (previousRow !== null) {
       this.hoverRow = null;
-      this.renderVisibleRows();
+      this.updateHoveredRowClasses(previousRow, false);
+    }
+  };
+
+  FabGrid.prototype.updateHoveredRowClasses = function(rowIndex, hovered) {
+    var cells;
+    var selector;
+    var i;
+    if (rowIndex == null || !this.root || typeof this.root.querySelectorAll !== 'function') {
+      return;
+    }
+    selector = '.fg-cell[data-row="' + rowIndex + '"], ' +
+      '.fg-row-header-cell[data-row="' + rowIndex + '"], ' +
+      '.fg-selection-cell[data-row="' + rowIndex + '"]';
+    cells = this.root.querySelectorAll(selector);
+    for (i = 0; i < cells.length; i += 1) {
+      if (hovered) {
+        cells[i].classList.add('fg-row-hovered');
+      } else {
+        cells[i].classList.remove('fg-row-hovered');
+      }
     }
   };
 
@@ -17282,6 +18403,7 @@ function installFabGridSelection(FabGrid, context) {
     }
 
     if (this.editing) {
+      if (event.isComposing || event.keyCode === 229 || event.which === 229) return;
       if (event.key === 'Enter' || event.key === 'Tab' ||
           event.key === 'ArrowDown' || event.key === 'ArrowUp' ||
           event.key === 'ArrowLeft' || event.key === 'ArrowRight' ||
@@ -17302,7 +18424,9 @@ function installFabGridSelection(FabGrid, context) {
       if (event.target === this.editor && this.handleDateboxKeyDown(event, this.editor)) {
         return;
       }
-      if (event.target === this.editor && this.handleComboboxKeyDown(event)) {
+      if ((event.target === this.editor ||
+          (event.target === this.root && this.comboPopup && this.comboPopup.isOpen())) &&
+          this.handleComboboxKeyDown(event)) {
         return;
       }
       if (event.target === this.editor && this.handleColorKeyDown(event)) {
@@ -17350,6 +18474,16 @@ function installFabGridSelection(FabGrid, context) {
       return;
     }
 
+    if (((event.key === 'ArrowDown' && (event.altKey || event.metaKey)) || event.key === 'F4') &&
+        !event.isComposing && event.keyCode !== 229 && event.which !== 229 &&
+        this.visibleColumns && this.visibleColumns[col] &&
+        getColumnEditorConfig(this.visibleColumns[col]).type === 'combo') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this._startEditingVisible(row, col)) this.showComboboxPanel(true);
+      return;
+    }
+
     if (this.handleFirstRowSearchFocus(event, row, col)) {
       return;
     }
@@ -17359,6 +18493,13 @@ function installFabGridSelection(FabGrid, context) {
       event.stopPropagation();
       this.copySelection();
       return;
+    }
+
+    if ((event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space') &&
+        this.options.autoSearch === true && this._autoSearchText) {
+      if (this.handleAutoSearchKeyDown(event, row, col)) {
+        return;
+      }
     }
 
     if (event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space') {
@@ -17426,16 +18567,16 @@ function installFabGridSelection(FabGrid, context) {
         this._startEditingVisible(row, col);
       }
       return;
-    } else if (this.options.editOnSelect !== true &&
-        this.options.allowEditing !== false &&
-        !event.altKey &&
+    } else if (!event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&
         !event.isComposing &&
         typeof event.key === 'string' &&
         event.key.length === 1 &&
         event.key !== ' ') {
-      if (this._startEditingVisible(row, col)) {
+      if (this.options.editOnSelect !== true &&
+          this.options.allowEditing !== false &&
+          this._startEditingVisible(row, col)) {
         event.preventDefault();
         event.stopPropagation();
         if (!this.shouldBlockEditorKey(event)) {
@@ -17448,6 +18589,10 @@ function installFabGridSelection(FabGrid, context) {
             );
           }
         }
+        return;
+      }
+      if (this.handleAutoSearchKeyDown(event, row, col)) {
+        return;
       }
       return;
     } else {
@@ -17455,6 +18600,86 @@ function installFabGridSelection(FabGrid, context) {
     }
     event.preventDefault();
     this.moveCell(row, col);
+  };
+
+  FabGrid.prototype.resetAutoSearch = function() {
+    if (this._autoSearchTimer) {
+      clearTimeout(this._autoSearchTimer);
+      this._autoSearchTimer = null;
+    }
+    this._autoSearchText = '';
+  };
+
+  FabGrid.prototype.getAutoSearchCellText = function(row, col) {
+    var item = this.view[row];
+    var column = this.visibleColumns[col];
+    var value;
+    if (!item || !column || this.isRowGroup(item)) {
+      return '';
+    }
+    value = this.isRowGroupFooter(item) ?
+      this.getRowGroupFooterValue(item, column) :
+      getByBinding(item, column.binding);
+    return this.getCellDisplayText(item, column, value).trim();
+  };
+
+  FabGrid.prototype.findAutoSearchRow = function(row, col, text) {
+    var count = this.view.length;
+    var caseSensitive = this.options.caseSensitiveSearch === true;
+    var searchText = caseSensitive ? text : text.toLowerCase();
+    var start = row < 0 || text.length === 1 ? row + 1 : row;
+    var current;
+    var cellText;
+    var i;
+    if (!count || col < 0 || col >= this.visibleColumns.length) {
+      return -1;
+    }
+    for (i = 0; i < count; i += 1) {
+      current = (start + i + count) % count;
+      cellText = this.getAutoSearchCellText(current, col);
+      if (!caseSensitive) {
+        cellText = cellText.toLowerCase();
+      }
+      if (cellText.indexOf(searchText) === 0) {
+        return current;
+      }
+    }
+    return -1;
+  };
+
+  FabGrid.prototype.handleAutoSearchKeyDown = function(event, row, col) {
+    var grid = this;
+    var key = event.key === 'Spacebar' ? ' ' : event.key;
+    var found;
+    if (this.options.autoSearch !== true ||
+        event.altKey || event.ctrlKey || event.metaKey ||
+        event.isComposing || typeof key !== 'string' || key.length !== 1 ||
+        (key === ' ' && !this._autoSearchText)) {
+      return false;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    this._autoSearchText += key;
+    if (this._autoSearchTimer) {
+      clearTimeout(this._autoSearchTimer);
+    }
+    this._autoSearchTimer = setTimeout(function() {
+      grid._autoSearchTimer = null;
+      grid._autoSearchText = '';
+    }, AUTO_SEARCH_DELAY);
+
+    found = this.findAutoSearchRow(row, col, this._autoSearchText);
+    if (found < 0 && this._autoSearchText.length > 1) {
+      this._autoSearchText = key;
+      found = this.findAutoSearchRow(row, col, this._autoSearchText);
+    }
+    if (found < 0) {
+      this.resetAutoSearch();
+      return true;
+    }
+    this.moveVertical(found, col);
+    return true;
   };
 
   FabGrid.prototype.handleFirstRowSearchFocus = function(event, row, col) {
@@ -17676,7 +18901,7 @@ function installFabGridSelection(FabGrid, context) {
     return this.applyCellSelection(anchor.row, anchor.col, row, col);
   };
 
-  FabGrid.prototype.applyCellSelection = function(anchorRow, anchorCol, row, col, rowHeaderSelection) {
+  FabGrid.prototype.applyCellSelection = function(anchorRow, anchorCol, row, col, rowHeaderSelection, renderOptions) {
     var nextRowSelection;
     var rowSelectionChanged;
     var rowHeaderSelectionChanged;
@@ -17718,7 +18943,10 @@ function installFabGridSelection(FabGrid, context) {
     if (rowSelectionChanged && this.options.multiSelectRows !== true) {
       this.raiseRowSelectionChanged({ row: nextRowSelection });
     }
-    this.render();
+    this.render(
+      renderOptions && renderOptions._skipLayout === true,
+      renderOptions && renderOptions._scrollOnly === true
+    );
     return true;
   };
 
@@ -17767,7 +18995,7 @@ function installFabGridSelection(FabGrid, context) {
     return true;
   };
 
-  FabGrid.prototype.toggleRowSelection = function(row, col) {
+  FabGrid.prototype.toggleRowSelection = function(row, col, preserveActiveCell) {
     var item;
     var groupState;
     var selected;
@@ -17786,7 +19014,10 @@ function installFabGridSelection(FabGrid, context) {
     } else {
       selected = !this.isItemSelected(item);
     }
-    selectionArgs = Object.assign(this.getSelectionEventArgs(row, col, row, col), {
+    preserveActiveCell = preserveActiveCell === true;
+    selectionArgs = Object.assign(preserveActiveCell ?
+      this._createSelectionChangedEventArgs() :
+      this.getSelectionEventArgs(row, col, row, col), {
       changedRow: row,
       selected: selected
     });
@@ -17794,17 +19025,21 @@ function installFabGridSelection(FabGrid, context) {
     if (!canChangeRowSelection(this, selectionArgs, rowArgs)) {
       return false;
     }
-    this.cancelEditingForSelection(row, col);
+    if (!preserveActiveCell) {
+      this.cancelEditingForSelection(row, col);
+    }
     if (this.isRowGroup(item)) {
       this.setItemsSelectionState(item.items || [], selected);
     } else {
       this.setItemSelectionState(item, selected);
     }
     this.rebuildSelectedRowMap();
-    this.rowSelection = row;
-    this.selection = { row: row, col: col };
-    this.selectionAnchor = { row: row, col: col };
-    this._rowHeaderSelection = null;
+    if (!preserveActiveCell) {
+      this.rowSelection = row;
+      this.selection = { row: row, col: col };
+      this.selectionAnchor = { row: row, col: col };
+      this._rowHeaderSelection = null;
+    }
     selectionArgs.selected = this.isRowSelected(row);
     rowArgs.selected = selectionArgs.selected;
     raiseRowSelectionEvents(this, selectionArgs, rowArgs);
@@ -17884,7 +19119,7 @@ function installFabGridSelection(FabGrid, context) {
     return true;
   };
 
-  FabGrid.prototype.setAllRowsSelected = function(selected) {
+  FabGrid.prototype.setAllRowsSelected = function(selected, suppressSelectedRowChanged) {
     var selectionArgs;
     var rowArgs;
     selected = selected === true;
@@ -17899,7 +19134,7 @@ function installFabGridSelection(FabGrid, context) {
     this.resetSelectedItemSelection(this.options.multiSelectRows === true && selected ? (this.dataView || []).slice() : []);
     this.rebuildSelectedRowMap();
     this._rowHeaderSelection = null;
-    raiseRowSelectionEvents(this, selectionArgs, rowArgs);
+    raiseRowSelectionEvents(this, selectionArgs, rowArgs, suppressSelectedRowChanged);
     this.render();
     return true;
   };
@@ -18248,7 +19483,7 @@ function installFabGridSelection(FabGrid, context) {
       }
     }
     adjustColumnScrollIntoView(this, col);
-    this.render();
+    this.render(options._skipLayout === true, options._scrollOnly === true);
     return true;
   };
 
@@ -18330,7 +19565,7 @@ function installFabGridSelection(FabGrid, context) {
     var previousWidth;
     var args;
     var width;
-    if (!target || this.columns.indexOf(target) < 0) {
+    if (!target || this.columns.indexOf(target) < 0 || !this._isColumnResizable(target)) {
       return false;
     }
     previousConfiguredWidth = target.width;
@@ -18362,8 +19597,8 @@ function installFabGridSelection(FabGrid, context) {
 
   FabGrid.prototype.startResize = function(event, colIndex) {
     var column = this.visibleColumns[colIndex];
-    if (!column) {
-      return;
+    if (!column || this.options.allowResizing === false || !this._isColumnResizable(column)) {
+      return false;
     }
     event.preventDefault();
     event.stopPropagation();
@@ -18379,6 +19614,7 @@ function installFabGridSelection(FabGrid, context) {
     };
     this.bindPointerInteractionEvents();
     document.body.classList.add('fg-resizing-active');
+    return true;
   };
 
   FabGrid.prototype.handlePointerMove = function(event) {
@@ -18395,6 +19631,10 @@ function installFabGridSelection(FabGrid, context) {
     }
     event.preventDefault();
     width = Math.max(getColumnMinWidth(this), state.startWidth + event.clientX - state.startX);
+    //2026.10.22 by codex, a stationary resize pointer must not replace a star definition.
+    if (state.column._starSized && width === state.column._width) {
+      return;
+    }
     if (this.emit('resizingColumn', { column: state.column, width: width }) === false) {
       return;
     }
@@ -18587,6 +19827,37 @@ function installFabGridEditorRuntime(FabGrid, context) {
     if (type === 'date') return 'datebox';
     if (type === 'combo') return 'combobox';
     return type;
+  }
+
+  function editingValuesEqual(value, previousValue) {
+    if (value === previousValue) {
+      return true;
+    }
+    if (typeof value === 'number' && typeof previousValue === 'number') {
+      return isNaN(value) && isNaN(previousValue);
+    }
+    return value instanceof Date && previousValue instanceof Date &&
+      value.getTime() === previousValue.getTime();
+  }
+
+  function canReuseEditingView(grid, edit, item, args, options) {
+    var gridOptions = grid.options || {};
+    if (!options || options.editingNavigation !== true ||
+        !editingValuesEqual(args.value, args.previousValue) ||
+        grid._collectionView || gridOptions.remote === true || gridOptions.pagination === true ||
+        grid.filterPredicate || grid.searchText || grid.hasColumnSearch ||
+        grid.excelFilters && Object.keys(grid.excelFilters).length ||
+        typeof grid.isTreeGrid === 'function' && grid.isTreeGrid() ||
+        typeof grid.getSortStates === 'function' && grid.getSortStates().length) {
+      return false;
+    }
+    if (!Array.isArray(grid.source) || !Array.isArray(grid.view) || grid.view[edit.row] !== item) {
+      return false;
+    }
+    if (Array.isArray(gridOptions.rowGroups) && gridOptions.rowGroups.length) {
+      return true;
+    }
+    return grid.source.length === grid.view.length && grid.source[edit.row] === item;
   }
 
   function getEditorSpinner(config) {
@@ -18818,7 +20089,10 @@ function installFabGridEditorRuntime(FabGrid, context) {
       if (this.editorIconHost) {
         this.editorIconHost.style.display = 'none';
       }
-      this.render();
+      this.render(
+        options && options._skipLayout === true,
+        options && options._scrollOnly === true
+      );
       if (this.editorIconHost) {
         this.editorIconHost.style.display = editorIconDisplay;
       }
@@ -18859,6 +20133,8 @@ function installFabGridEditorRuntime(FabGrid, context) {
       (validationError ? ' fg-editor-invalid' : '');
     this.editor.setAttribute('data-editor-type', type);
     this.editor.setAttribute('autocomplete', 'off');
+    //2026.10.07 modify by codex, keep combo selection available while optionally disabling text edits.
+    this.editor.readOnly = type === 'combo' && config.options.editable === false;
     if (validationError) {
       this.editor.setAttribute('aria-invalid', 'true');
     } else {
@@ -19133,6 +20409,9 @@ function installFabGridEditorRuntime(FabGrid, context) {
       return false;
     }
     config = getColumnEditorConfig(column);
+    if (config.type === 'combo' && config.options.editable === false) {
+      return true;
+    }
     if (isDateLikeEditorType(config.type) || config.type === 'time') {
       if (editorDefinitions[config.type] && typeof editorDefinitions[config.type].isTextAllowed === 'function') {
         return !editorDefinitions[config.type].isTextAllowed(this.editor, key, config.options || {});
@@ -19148,6 +20427,7 @@ function installFabGridEditorRuntime(FabGrid, context) {
   FabGrid.prototype.handleMaskedEditorDelete = function(event) {
     var edit = this.editing;
     var column;
+    var config;
     var mask;
     var raw;
     var start;
@@ -19161,6 +20441,11 @@ function installFabGridEditorRuntime(FabGrid, context) {
       return false;
     }
     column = this.visibleColumns[edit.col];
+    config = column ? getColumnEditorConfig(column) : null;
+    if (config && config.type === 'combo' && config.options.editable === false) {
+      event.preventDefault();
+      return true;
+    }
     mask = getEditorMask(column);
     if (!column || !mask) {
       return false;
@@ -19203,7 +20488,7 @@ function installFabGridEditorRuntime(FabGrid, context) {
     var column;
     var config;
     var text;
-    if (!edit || event.isComposing || event.data == null) {
+    if (!edit) {
       return;
     }
     column = this.visibleColumns[edit.col];
@@ -19211,6 +20496,13 @@ function installFabGridEditorRuntime(FabGrid, context) {
       return;
     }
     config = getColumnEditorConfig(column);
+    if (config.type === 'combo' && config.options.editable === false) {
+      event.preventDefault();
+      return;
+    }
+    if (event.isComposing || event.data == null) {
+      return;
+    }
     text = String(event.data);
     if ((isDateLikeEditorType(config.type) || config.type === 'time') && /[^0-9]/.test(text)) {
       event.preventDefault();
@@ -19412,6 +20704,7 @@ function installFabGridEditorRuntime(FabGrid, context) {
     var iconIndex;
     var handler;
     var result;
+    var allowFocusOut;
     if (!button && !spinnerButton) {
       return;
     }
@@ -19428,8 +20721,18 @@ function installFabGridEditorRuntime(FabGrid, context) {
     if (iconIndex >= 0) {
       iconConfig = this.editorIconConfigs[iconIndex];
       handler = iconConfig && iconConfig.onClick;
-      if (typeof handler === 'function') {
-        result = handler.call(this, this.createEditorButtonArgs(event, button, iconConfig, iconIndex));
+      allowFocusOut = !!(iconConfig && iconConfig.keepFocus === false);
+      if (allowFocusOut) {
+        this._allowEditorFocusOut = (this._allowEditorFocusOut || 0) + 1;
+      }
+      try {
+        if (typeof handler === 'function') {
+          result = handler.call(this, this.createEditorButtonArgs(event, button, iconConfig, iconIndex));
+        }
+      } finally {
+        if (allowFocusOut) {
+          this._allowEditorFocusOut = Math.max(0, (this._allowEditorFocusOut || 0) - 1);
+        }
       }
       if (result !== false && (!iconConfig || iconConfig.keepFocus !== false)) {
         this.editor.focus();
@@ -19532,35 +20835,23 @@ function installFabGridEditorRuntime(FabGrid, context) {
   };
 
   FabGrid.prototype.handleComboboxKeyDown = function(event) {
-    if (!this.editorConfig || this.editorConfig.type !== 'combo') {
+    var key = event.key;
+    if (!this.editorConfig || this.editorConfig.type !== 'combo' ||
+        event.isComposing || event.keyCode === 229 || event.which === 229) {
       return false;
     }
-    if (event.key === 'ArrowDown' && event.altKey) {
+    if ((key === 'ArrowDown' && (event.altKey || event.metaKey)) || key === 'F4') {
       event.preventDefault();
-      this.showComboboxPanel(true);
+      event.stopPropagation();
+      if (!this.isComboboxPanelOpen()) this.showComboboxPanel(true);
       return true;
     }
     if (!this.isComboboxPanelOpen()) {
-      return false;
+      if (key !== 'ArrowDown' && key !== 'ArrowUp') return false;
+      this.showComboboxPanel(true);
     }
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      this.setComboboxActiveIndex(this.comboboxActiveIndex + 1);
-      return true;
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      this.setComboboxActiveIndex(this.comboboxActiveIndex - 1);
-      return true;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      this.selectComboboxActiveOption();
-      return true;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      this.hideComboboxPanel();
+    if (this.comboPopup.handleKeyDown(event, { wrap: false })) {
+      event.stopPropagation();
       return true;
     }
     return false;
@@ -19638,19 +20929,40 @@ function installFabGridEditorRuntime(FabGrid, context) {
   FabGrid.prototype.commitEditingAndMoveVertical = function(direction) {
     var edit = this.editing;
     var next;
+    var committed = false;
+    var finishOptions = { editingNavigation: true };
+    var reuseLayout;
     if (!edit) {
       return false;
     }
     next = this.findEditableCellInRow(edit.row + direction, edit.col, direction >= 0 ? 1 : -1);
-    if (this.finishEditing(true) === false) {
-      return false;
+    this.beginUpdate();
+    try {
+      if (this.finishEditing(true, finishOptions) === false) {
+        return false;
+      }
+      committed = true;
+      reuseLayout = finishOptions.reuseLayout === true;
+      if (next) {
+        this.applyCellSelection(next.row, next.col, next.row, next.col, undefined, {
+          _skipLayout: reuseLayout,
+          _scrollOnly: reuseLayout
+        });
+        this._scrollVisibleIntoView(next.row, next.col, {
+          directionY: direction,
+          _skipLayout: reuseLayout,
+          _scrollOnly: reuseLayout
+        });
+        this._startEditingVisible(next.row, next.col, {
+          selectRow: this.options.multiSelectRows !== true,
+          _skipLayout: reuseLayout,
+          _scrollOnly: reuseLayout
+        });
+      }
+      return true;
+    } finally {
+      this.endUpdate(committed);
     }
-    if (next) {
-      this.applyCellSelection(next.row, next.col, next.row, next.col);
-      this._scrollVisibleIntoView(next.row, next.col, { directionY: direction });
-      this._startEditingVisible(next.row, next.col, { selectRow: this.options.multiSelectRows !== true });
-    }
-    return true;
   };
 
   FabGrid.prototype.findNextEditableCell = function(row, col, sameRow) {
@@ -20322,6 +21634,7 @@ function installFabGridEditorRuntime(FabGrid, context) {
   };
 
   FabGrid.prototype.commitEditingArgs = function(edit, column, item, args, options) {
+    var reuseView;
     if (this.editing !== edit) {
       return false;
     }
@@ -20349,8 +21662,15 @@ function installFabGridEditorRuntime(FabGrid, context) {
       this.clearCellValidationError(item, column);
     }
     this.emit('cellEditEnded', Object.assign({}, args));
+    reuseView = canReuseEditingView(this, edit, item, args, options);
     this.clearEditingState();
-    if (!this.refreshCollectionView()) {
+    if (reuseView) {
+      if (typeof this.invalidateSearchCache === 'function') {
+        this.invalidateSearchCache();
+      }
+      options.reuseLayout = true;
+      this.render(true, true);
+    } else if (!this.refreshCollectionView()) {
       this.applyView();
       this.render();
     }
@@ -20720,27 +22040,20 @@ function installFabGridEditorRuntime(FabGrid, context) {
 
   FabGrid.prototype.getValidationErrorKey = function(item, column) {
     var id;
-    var nextId;
     if (!item || !column) {
       return '';
     }
-    if (!item.__fgValidationId) {
-      this._validationErrorSeq += 1;
-      nextId = 'r' + this._validationErrorSeq;
-      try {
-        Object.defineProperty(item, '__fgValidationId', {
-          value: nextId,
-          enumerable: false
-        });
-      } catch (error) {
-        try {
-          item.__fgValidationId = nextId;
-        } catch (assignError) {
-          return this.getFallbackValidationId(item) + '::' + (column.binding || column.header || column._index);
-        }
+    if (typeof WeakMap === 'function' && (typeof item === 'object' || typeof item === 'function')) {
+      if (!this._validationItemIdMap) this._validationItemIdMap = new WeakMap();
+      id = this._validationItemIdMap.get(item);
+      if (!id) {
+        this._validationErrorSeq += 1;
+        id = 'r' + this._validationErrorSeq;
+        this._validationItemIdMap.set(item, id);
       }
+    } else {
+      id = this.getFallbackValidationId(item);
     }
-    id = item.__fgValidationId;
     return id + '::' + (column.binding || column.header || column._index);
   };
 
@@ -20913,8 +22226,8 @@ function installFabGridEditorRuntime(FabGrid, context) {
     if (!item) {
       return '';
     }
-    if (item.__fgValidationId) {
-      return item.__fgValidationId;
+    if (this._validationItemIdMap && (typeof item === 'object' || typeof item === 'function')) {
+      return this._validationItemIdMap.get(item) || '';
     }
     for (i = 0; i < this._validationItems.length; i += 1) {
       if (this._validationItems[i] === item) {
@@ -23032,11 +24345,16 @@ function createTimeBoxFactory(TextBox, editorDefinitions) {
     return typeof element === 'string' ? document.querySelector(element) : element;
   }
 
-  function normalizeLocale(value) {
+  function normalizeLocaleName(value) {
     var name = String(value || 'en').trim().replace(/_/g, '-');
     var lower = name.toLowerCase();
     if (lower === 'zh-hant' || lower === 'zh-hant-tw' || lower === 'zh-tw') return 'zh-TW';
     if (lower === 'zh-hans' || lower === 'zh-hans-cn' || lower === 'zh-cn') return 'zh-CN';
+    return name;
+  }
+
+  function normalizeLocale(value) {
+    var name = normalizeLocaleName(value);
     return localePacks[name] ? name : 'en';
   }
 
@@ -23433,7 +24751,7 @@ function createTimeBoxFactory(TextBox, editorDefinitions) {
   };
 
   TimeBox.prototype.setLocale = function(locale, messages) {
-    var name = String(locale || 'en').trim().replace(/_/g, '-');
+    var name = normalizeLocaleName(locale);
     var pack;
     if (messages) localePacks[name] = assign({}, localePacks.en, messages);
     this._options.locale = normalizeLocale(name);
@@ -23489,7 +24807,7 @@ function createTimeBoxFactory(TextBox, editorDefinitions) {
   TimeBox.editorDefinition = editorDefinition;
   TimeBox.locales = localePacks;
   TimeBox.extendLocale = function(name, pack) {
-    if (name && pack) localePacks[name] = assign({}, localePacks.en, pack);
+    if (name && pack) localePacks[normalizeLocaleName(name)] = assign({}, localePacks.en, pack);
   };
   return TimeBox;
 }
@@ -25506,6 +26824,7 @@ ComboPopup.prototype.setActiveIndex = function(index, reason) {
     next = (next + 1) % this.items.length;
     attempts += 1;
   }
+  if (this.items[next].disabled) next = -1;
   this.activeIndex = next;
   elements = this.panel.querySelectorAll('.fui-combobox-item');
   Array.prototype.forEach.call(elements, function(candidate, itemIndex) {
@@ -25527,17 +26846,29 @@ ComboPopup.prototype.setActiveIndex = function(index, reason) {
   return this;
 };
 
-ComboPopup.prototype.moveActive = function(direction) {
+ComboPopup.prototype.moveActive = function(direction, wrap) {
   var length = this.items.length;
-  var next;
-  var attempts = 0;
+  var next = this.activeIndex;
+  var attempts;
   if (!length) return this;
-  next = this.activeIndex;
-  do {
-    next = (next + direction + length) % length;
-    attempts += 1;
-  } while (this.items[next] && this.items[next].disabled && attempts <= length);
-  return this.setActiveIndex(next, 'keyboard');
+  if (next < 0) next = direction > 0 ? -1 : length;
+  for (attempts = 0; attempts < length; attempts += 1) {
+    next += direction;
+    if (wrap === false && (next < 0 || next >= length)) return this;
+    next = (next + length) % length;
+    if (!this.items[next].disabled) return this.setActiveIndex(next, 'keyboard');
+  }
+  return this;
+};
+
+ComboPopup.prototype.moveToBoundary = function(last) {
+  var direction = last ? -1 : 1;
+  var index = last ? this.items.length - 1 : 0;
+  while (index >= 0 && index < this.items.length) {
+    if (!this.items[index].disabled) return this.setActiveIndex(index, 'keyboard');
+    index += direction;
+  }
+  return this;
 };
 
 ComboPopup.prototype.selectActive = function() {
@@ -25590,8 +26921,10 @@ ComboPopup.prototype.isOpen = function() {
   return this.visible;
 };
 
-ComboPopup.prototype.handleKeyDown = function(event) {
+ComboPopup.prototype.handleKeyDown = function(event, options) {
   var key = event.key;
+  options = options || {};
+  if (event.isComposing || event.keyCode === 229 || event.which === 229) return false;
   if ((key === 'ArrowDown' && (event.altKey || event.metaKey)) || key === 'F4') {
     event.preventDefault();
     this.show();
@@ -25600,8 +26933,19 @@ ComboPopup.prototype.handleKeyDown = function(event) {
   if (!this.visible) return false;
   if (key === 'ArrowDown' || key === 'ArrowUp') {
     event.preventDefault();
-    this.moveActive(key === 'ArrowDown' ? 1 : -1);
+    this.moveActive(key === 'ArrowDown' ? 1 : -1, options.wrap);
+    if (typeof options.onNavigate === 'function') options.onNavigate(this.activeIndex);
     return true;
+  }
+  if ((key === 'Home' || key === 'End') && options.editable !== true) {
+    event.preventDefault();
+    this.moveToBoundary(key === 'End');
+    if (typeof options.onNavigate === 'function') options.onNavigate(this.activeIndex);
+    return true;
+  }
+  if (key === 'Tab') {
+    this.hide();
+    return false;
   }
   if (key === 'Enter') {
     event.preventDefault();
@@ -25739,7 +27083,7 @@ function createComboBoxFactory(TextBox, editorDefinitions) {
     multiline: false,
     separator: ',',
     hasDownArrow: true,
-    selectOnNavigation: true,
+    selectOnNavigation: false,
     showItemIcon: false,
     showValueInList: false,
     limitToList: false,
@@ -25934,13 +27278,15 @@ function createComboBoxFactory(TextBox, editorDefinitions) {
       containsTarget: function(target) {
         return self._shell.contains(target);
       },
-      onSelect: function(descriptor) {
+      onSelect: function(descriptor, index, popup, event) {
         var row = descriptor.data;
         if (!row) return;
-        if (typeof self._options.onClick === 'function') {
-          self._options.onClick.call(self._source, row);
+        if (event) {
+          if (typeof self._options.onClick === 'function') {
+            self._options.onClick.call(self._source, row);
+          }
+          self._emit('click', { record: row });
         }
-        self._emit('click', { record: row });
         self._chooseRow(row);
       },
       onActiveChange: function(index) {
@@ -26085,45 +27431,32 @@ function createComboBoxFactory(TextBox, editorDefinitions) {
   };
 
   ComboBox.prototype._handleKeyDown = function(event) {
+    var self = this;
     var key = event.key;
+    if (this._options.disabled || this._options.readonly ||
+        event.isComposing || event.keyCode === 229 || event.which === 229) return;
     if ((key === 'ArrowDown' && (event.altKey || event.metaKey)) || key === 'F4') {
       event.preventDefault();
+      event.stopPropagation();
       this.showPanel();
       return;
     }
-    if (key === 'Escape' && this._panelVisible) {
-      event.preventDefault();
-      this.hidePanel();
-      return;
-    }
-    if (key === 'ArrowDown' || key === 'ArrowUp') {
-      event.preventDefault();
-      this.showPanel();
-      this._moveActive(key === 'ArrowDown' ? 1 : -1);
-      return;
-    }
-    if (key === 'Enter' && this._panelVisible) {
-      event.preventDefault();
-      if (this._activeIndex >= 0) this._chooseRow(this._filteredData[this._activeIndex]);
-      if (!this._options.multiple) this.hidePanel();
+    if (key === 'ArrowDown' || key === 'ArrowUp') this.showPanel();
+    if (this._comboPopup.handleKeyDown(event, {
+      wrap: false,
+      onNavigate: function(index) {
+        if (index >= 0 && self._options.selectOnNavigation) {
+          self._setActiveIndex(index, true);
+        }
+      }
+    })) {
+      event.stopPropagation();
       return;
     }
     if (key === 'Enter') {
       event.preventDefault();
       this._fixInput();
     }
-  };
-
-  ComboBox.prototype._moveActive = function(direction) {
-    var length = this._filteredData.length;
-    var index = this._activeIndex;
-    var attempts = 0;
-    if (!length) return;
-    do {
-      index = (index + direction + length) % length;
-      attempts += 1;
-    } while (this._filteredData[index] && this._filteredData[index].disabled && attempts <= length);
-    this._setActiveIndex(index, this._options.selectOnNavigation);
   };
 
   ComboBox.prototype._setActiveIndex = function(index, selectRow) {
@@ -26450,10 +27783,16 @@ function createComboBoxFactory(TextBox, editorDefinitions) {
   };
 
   ComboBox.prototype.showPanel = function() {
+    var self = this;
+    var index;
     if (this._options.disabled || this._panelVisible) return this;
     this._filteredData = this._data.slice();
     this._renderPanel();
     this._comboPopup.show();
+    index = this._filteredData.findIndex(function(row) {
+      return String(row[self._options.valueField]) === self.getValue();
+    });
+    this._comboPopup.setActiveIndex(index < 0 ? 0 : index);
     this.scrollTo(this.getValue());
     return this;
   };
@@ -39830,6 +41169,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       'copyFailed',
       'draggedColumn',
       'draggedRow',
+      'rowDropFailed',
       'excelExportFailed',
       'excelExported',
       'filterChanged',
@@ -39894,9 +41234,9 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
   }
 
   var DEFAULT_OPTIONS = {
-    rowHeight: 32,
+    rowHeight: 31,
     columnMinWidth: 20,
-    headerHeight: 32,
+    headerHeight: 31,
     overscanRows: 8,
     fastScrollOverscanRows: 64,
     overscanColumns: 3,
@@ -39909,10 +41249,12 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     showFullscreenMenu: false,
     showColumnChooser: true,
     showFooter: false,
-    footerHeight: 32,
+    footerHeight: 31,
     footerLabel: '',
     footerRows: null,
     multiSelectRows: false,
+    //2026.10.07 modify by codex, preserve cell-click row selection unless explicitly disabled.
+    selectRowOnCellClick: true,
     selectionCheckboxWidth: 44,
     allowSorting: true,
     allowMultiSorting: true,
@@ -39921,6 +41263,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     editOnSelect: false,
     allowResizing: true,
     allowDragging: 'None',
+    rowDropHandler: null,
     allowMerging: 'None',
     allowPinning: false,
     headerDisplayMode: 'header',
@@ -39932,6 +41275,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     excelFilterMaxValues: 1000,
     alternatingRowStep: 1,
     autoClipboard: true,
+    autoSearch: false,
+    caseSensitiveSearch: false,
     copyHeaders: 'None',
     locale: null,
     messages: null,
@@ -39946,6 +41291,9 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     childItemsPath: null,
     treeColumn: null,
     treeIndent: 20,
+    treeSearchVisibility: 'ancestors',
+    treeLevelColors: null,
+    treeLevelColorOpacities: null,
     rowGroups: [],
     columns: [],
     observeItemsSource: false,
@@ -40110,6 +41458,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       rowHeadersOff: 'Row headers: Off',
       rowHeadersNumbers: 'Row headers: Numbers',
       rowHeadersCellOnly: 'Row headers: Cells only',
+      expandAllGroups: 'Expand all groups',
+      collapseAllGroups: 'Collapse all groups',
       exportExcel: 'Export Excel',
       exportCsv: 'Export CSV',
       fullscreen: 'Grid fullscreen',
@@ -40213,6 +41563,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this._updatePendingRender = false;
     this._updatePendingInvalidate = false;
     this._updatePendingSkipLayout = true;
+    this._updatePendingScrollOnly = true;
     this.columns = [];
     this.source = [];
     this.view = [];
@@ -40238,6 +41589,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this._searchColumnSignature = '';
     this._progressiveSearchText = '';
     this._progressiveSearchRows = null;
+    this._autoSearchText = '';
+    this._autoSearchTimer = null;
     this.headerCellStyles = createDictionary();
     this.columnSearchValues = {};
     this.columnSearchOperators = {};
@@ -40291,6 +41644,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.editing = null;
     this.editorConfig = null;
     this.editorIconConfigs = [];
+    this._allowEditorFocusOut = 0;
     this.editorSpinner = null;
     this.editorSpinnerIncrease = null;
     this.editorSpinnerDecrease = null;
@@ -40301,6 +41655,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.colorTarget = null;
     this.headerSearchFocusRequest = null;
     this.headerSearchFocusRaf = 0;
+    this.cellOverflowRaf = 0;
+    this._cellOverflowCheckQueue = [];
     this.comboboxItems = [];
     this.comboboxActiveIndex = -1;
     this.filterMenuColumn = null;
@@ -40308,11 +41664,13 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.excelFilterDraft = null;
     this.columnChooserAnchor = null;
     this.topLeftMenuMode = null;
+    this.topLeftMenuAnchor = null;
     this.popupDocumentEventsBound = false;
     this.filterMenuViewportEventsBound = false;
     this.invalidItems = [];
     this._invalidItemMap = {};
     this._validationErrorSeq = 0;
+    this._validationItemIdMap = typeof WeakMap === 'function' ? new WeakMap() : null;
     this._asyncValidationSeq = 0;
     this._asyncValidationMap = {};
     this._asyncValidationItems = {};
@@ -40329,6 +41687,9 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.columnDragState = null;
     this.columnDragTargetCell = null;
     this.columnDragIndicator = null;
+    this._rowDropSeq = 0;
+    this._rowDropPending = false;
+    this._rowDropPendingSeq = 0;
     this.verticalScrollbarDrag = null;
     this.horizontalScrollbarDrag = null;
     this.pointerInteractionEventsBound = false;
@@ -40340,6 +41701,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.cellRangeClickCandidate = null;
     this.copyBuffer = '';
     this.headerSearchTimer = 0;
+    this.headerSearchComposing = false;
     this.cellDblClickTimer = 0;
     this.pendingCellDblClick = null;
     this._autoSizeCanvas = null;
@@ -40401,7 +41763,11 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this._boundDocumentMouseDown = bind(this, this.handleDocumentMouseDown);
     this._boundFullscreenChange = bind(this, this.handleFullscreenChange);
     this._boundBusyEvent = bind(this, this.blockBusyEvent);
-    this._boundResize = bind(this, this.invalidate);
+    //2026.10.22 by codex, resize must refresh star layout before the scheduled view render.
+    this._boundResize = bind(this, function() {
+      this._starSizingLayoutPending = this._hasStarColumns === true;
+      this.invalidate();
+    });
 
     this.setColumns(this.options.columns || [], true);
     this.applyInitialFilterRules(this.options.filterRules);
@@ -40764,6 +42130,13 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     if (this.containsFocusTarget(nextTarget)) {
       return;
     }
+    if (this._allowEditorFocusOut > 0) {
+      this.emit('lostFocus', {
+        originalEvent: event,
+        relatedTarget: nextTarget || null
+      });
+      return;
+    }
     if (this.editing) {
       if (this.finishEditing(true, { restoreFocus: false }) === false) {
         if (this.editor && typeof this.editor.focus === 'function') {
@@ -40801,6 +42174,9 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     }
     if (this.isTopLeftMenuOpen()) {
       this.renderActiveTopLeftMenu();
+      if (this.topLeftMenuAnchor) {
+        this.positionTopLeftMenu(this.topLeftMenuAnchor.clientX, this.topLeftMenuAnchor.clientY);
+      }
     }
     this.render();
     }
@@ -40839,7 +42215,6 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
         '<input class="fg-editor textbox-f" type="text">' +
         '<div class="fg-editor-icons"><button class="fg-editor-trigger" type="button"></button></div>' +
         '<div class="fg-invalid-tip" role="tooltip"></div>' +
-        '<div class="fg-empty"></div>' +
         '<div class="fg-busy-overlay" aria-live="polite"><div class="fg-busy-panel"><span class="fg-busy-spinner"></span><span class="fg-busy-text"></span></div></div>' +
       '</div>' +
       '<div class="fg-filter-menu" role="menu"></div>' +
@@ -40898,7 +42273,6 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.footerFrozenRight = root.querySelector('.fg-footer-frozen-right');
     this.footerScroll = root.querySelector('.fg-footer-scroll');
     this.footerCanvas = root.querySelector('.fg-footer-canvas');
-    this.empty = root.querySelector('.fg-empty');
     this.busyOverlay = root.querySelector('.fg-busy-overlay');
     this.busyText = root.querySelector('.fg-busy-text');
     this._pagerElement = root.querySelector('.fg-pager');
@@ -40952,9 +42326,6 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     }
     if (this.topLeftMenu) {
       this.topLeftMenu.setAttribute('aria-label', this.getText('topLeftMenu.ariaLabel'));
-    }
-    if (this.empty) {
-      this.empty.textContent = this.getText('emptyText');
     }
     if (this._paginationElement) {
       this._paginationElement.setAttribute('aria-label', this.getText('pagination.ariaLabel'));
@@ -41072,12 +42443,26 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     editor.removeEventListener('copy', this._boundEditorCopy);
   };
 
+  FabGrid.prototype._isHostLayoutHidden = function() {
+    return !!(
+      this.host &&
+      typeof this.host.getClientRects === 'function' &&
+      this.host.getClientRects().length === 0
+    );
+  };
+
   FabGrid.prototype.bindResizeObserver = function() {
     var self = this;
     if (this._resizeObserver || typeof ResizeObserver !== 'function') {
       return;
     }
-    this._resizeObserver = new ResizeObserver(function() {
+    this._resizeObserver = new ResizeObserver(function(entries) {
+      var entry = entries && entries[0];
+      var rect = entry && entry.contentRect;
+      if (rect && (rect.width <= 0 || rect.height <= 0)) {
+        return;
+      }
+      self._starSizingLayoutPending = self._hasStarColumns === true;
       self.invalidate();
     });
     this._resizeObserver.observe(this.host);
@@ -41146,7 +42531,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       isReadOnly: false,
       isRequired: false,
       stayOnInvalid: false,
-      allowSorting: true
+      allowSorting: true,
+      allowResizing: true
     }, definition);
     if (Object.prototype.hasOwnProperty.call(col, 'readOnly')) {
       delete col.readOnly;
@@ -41159,6 +42545,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     }
     col.multiLine = col.multiLine === true;
     col.stayOnInvalid = col.stayOnInvalid === true;
+    col.allowResizing = col.allowResizing !== false;
     col.charcase = editorDefinitions.text && typeof editorDefinitions.text.normalizeCharcase === 'function' ?
       editorDefinitions.text.normalizeCharcase(col.charcase) : '';
     col.isReadOnly = col.isReadOnly === true;
@@ -41167,8 +42554,17 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     normalizeColumnMaskOptions(col, definition);
     col._index = grid.columns.length;
     col._width = Math.max(1, toNumber(col.width, grid.options.columnMinWidth));
+    //2026.10.22 by codex, expose resolved pixels without replacing the configured star width.
+    Object.defineProperty(col, 'renderWidth', {
+      configurable: true,
+      enumerable: true,
+      get: function() {
+        return col.visible === false ? 0 : col._width;
+      }
+    });
     defineColumnInternalProperty(col, '_headerParent', parent);
     defineColumnInternalProperty(col, '_headerDepth', depth);
+    defineColumnInternalProperty(col, '_starSized', false);
     grid.columns.push(col);
     grid._columnHeaderDepth = Math.max(grid._columnHeaderDepth, depth + 1);
     while (parent) {
@@ -41177,6 +42573,10 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     }
     return col;
   }
+
+  FabGrid.prototype._isColumnResizable = function(column) {
+    return !!column && column.allowResizing !== false;
+  };
 
   function createColumnGroup(grid, definition, parent, depth) {
     var group = mergeOptions({
@@ -41637,6 +43037,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       this._updatePendingRender = false;
       this._updatePendingInvalidate = false;
       this._updatePendingSkipLayout = true;
+      this._updatePendingScrollOnly = true;
       if (this.raf) {
         if (typeof cancelAnimationFrame === 'function') {
           cancelAnimationFrame(this.raf);
@@ -41653,6 +43054,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     var pendingRender;
     var pendingInvalidate;
     var pendingSkipLayout;
+    var pendingScrollOnly;
 
     if (!this.isUpdating) {
       return;
@@ -41667,10 +43069,12 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     pendingRender = this._updatePendingRender;
     pendingInvalidate = this._updatePendingInvalidate;
     pendingSkipLayout = this._updatePendingSkipLayout;
+    pendingScrollOnly = this._updatePendingScrollOnly;
     this._updatePendingRefresh = false;
     this._updatePendingRender = false;
     this._updatePendingInvalidate = false;
     this._updatePendingSkipLayout = true;
+    this._updatePendingScrollOnly = true;
 
     if (shouldInvalidate === false || this.disposed) {
       return;
@@ -41680,7 +43084,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       return;
     }
     if (pendingRender) {
-      this.render(pendingSkipLayout);
+      this.render(pendingSkipLayout, pendingScrollOnly);
       return;
     }
     if (pendingInvalidate) {
@@ -41875,6 +43279,9 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       return;
     }
     this.disposed = true;
+    this._rowDropSeq += 1;
+    this._rowDropPending = false;
+    this._rowDropPendingSeq = 0;
     if (typeof this.deactivateKeyboardEventOwner === 'function') {
       this.deactivateKeyboardEventOwner();
     }
@@ -41892,6 +43299,11 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       cancelAnimationFrame(this.headerSearchFocusRaf);
       this.headerSearchFocusRaf = 0;
     }
+    if (this.cellOverflowRaf) {
+      cancelAnimationFrame(this.cellOverflowRaf);
+      this.cellOverflowRaf = 0;
+    }
+    this._cellOverflowCheckQueue = [];
     if (this.cellRangeAutoScrollRaf) {
       cancelAnimationFrame(this.cellRangeAutoScrollRaf);
       this.cellRangeAutoScrollRaf = 0;
@@ -41902,6 +43314,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.suppressCellRangeClickEvent = false;
     this.cancelPendingCellDblClick();
     this.cancelHeaderSearchTimer();
+    this.resetAutoSearch();
     this.finishEditing(false);
     this.unbindPointerInteractionEvents();
     this.unbindVerticalScrollbarDragEvents();
@@ -41909,6 +43322,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.unbindRowDragEvents();
     this.unbindPopupDocumentEvents();
     this.unbindCollectionView();
+    this.restoreTopLeftMenu();
     this.restoreFilterMenu();
     this.removeEventListener();
     this.bodyScroll.removeEventListener('scroll', this._boundScroll);
@@ -42051,8 +43465,12 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
         return;
       }
     }
-    if (area === 'selection' || area === 'rowHeader') {
+    if (area === 'selection') {
+      this.toggleRowSelection(rowIndex, null, true);
+    } else if (area === 'rowHeader') {
       this.toggleRowSelection(rowIndex, colIndex);
+    } else if (this.options.multiSelectRows === true && this.options.selectRowOnCellClick === false) {
+      this._selectVisibleCell(rowIndex, colIndex);
     } else if (this.shouldEditOnSelect(rowIndex, colIndex)) {
       this._selectVisibleRow(rowIndex, colIndex);
     } else {
@@ -43025,6 +44443,9 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
   function createWijmoEvent(grid, name, definition) {
     var handlers = [];
     return {
+      _hasHandlers: function() {
+        return handlers.length > 0;
+      },
       addHandler: function(handler, self) {
         if (typeof handler === 'function') {
           handlers.push({ handler: handler, self: self || null });
@@ -43153,6 +44574,14 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
           this.setMultiSelectRows(value);
         }
       },
+      selectRowOnCellClick: {
+        get: function() {
+          return this.options.selectRowOnCellClick !== false;
+        },
+        set: function(value) {
+          this.options.selectRowOnCellClick = value !== false;
+        }
+      },
       selectedRow: {
         get: function() {
           var row = this.selection && this.selection.row;
@@ -43204,9 +44633,11 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       },
       scrollPosition: {
         get: function() {
+          var hostHidden = this._isHostLayoutHidden();
+          var scrollState = hostHidden ? this.scrollState : null;
           return {
-            x: this.bodyScroll ? this.bodyScroll.scrollLeft : 0,
-            y: this.bodyScroll ? this.bodyScroll.scrollTop : 0
+            x: scrollState ? scrollState.left : (this.bodyScroll ? this.bodyScroll.scrollLeft : 0),
+            y: scrollState ? scrollState.top : (this.bodyScroll ? this.bodyScroll.scrollTop : 0)
           };
         },
         set: function(value) {
@@ -43291,6 +44722,26 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
         },
         set: function(value) {
           this.options.autoClipboard = value !== false;
+        }
+      },
+      autoSearch: {
+        get: function() {
+          return this.options.autoSearch;
+        },
+        set: function(value) {
+          this.options.autoSearch = value === true;
+          if (!this.options.autoSearch) {
+            this.resetAutoSearch();
+          }
+        }
+      },
+      caseSensitiveSearch: {
+        get: function() {
+          return this.options.caseSensitiveSearch;
+        },
+        set: function(value) {
+          this.options.caseSensitiveSearch = value === true;
+          this.resetAutoSearch();
         }
       },
       allowSorting: {
@@ -43628,9 +45079,6 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     var operator;
     for (i = 0; i < columns.length; i += 1) {
       column = columns[i];
-      if (column.visible === false) {
-        continue;
-      }
       key = getColumnSearchKey(column);
       text = searchValues[key];
       if (!text) {
@@ -43667,7 +45115,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       if (!selectedKeys) {
         selectedKeys = createDictionary();
         for (j = 0; j < filter.values.length; j += 1) {
-          selectedKeys[getExcelFilterValueKey(filter.values[j])] = true;
+          selectedKeys[getExcelFilterValueKey(filter.values[j], column)] = true;
         }
         try {
           Object.defineProperty(filter, '_valueKeyMap', { value: selectedKeys, configurable: true });
@@ -43675,16 +45123,23 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
           filter._valueKeyMap = selectedKeys;
         }
       }
-      if (selectedKeys[getExcelFilterValueKey(value)] !== true) {
+      if (selectedKeys[getExcelFilterValueKey(value, column)] !== true) {
         return false;
       }
     }
     return true;
   }
 
-  function getExcelFilterValueKey(value) {
+  function getExcelFilterValueKey(value, column) {
     var type;
     var json;
+    var number;
+    if (column && column.dataType === 'number') {
+      number = normalizeNumberValue(value);
+      if (number != null) {
+        value = number;
+      }
+    }
     if (value == null) {
       return value === null ? 'null:' : 'undefined:';
     }
@@ -43728,13 +45183,19 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     if (searchText == null || String(searchText).trim() === '') {
       return true;
     }
-    if (value == null) {
-      return false;
-    }
     operator = normalizeColumnSearchOperator(operator);
+    if (value == null) {
+      return operator === 'ne';
+    }
+    if (operator === 'in') {
+      return String(searchText).split(',').some(function(candidate) {
+        candidate = candidate.trim();
+        return candidate !== '' && columnValueMatchesSearch(value, column, candidate, 'eq');
+      });
+    }
     if (column.dataType === 'number') {
       expected = parseValue(searchText, 'number');
-      actual = parseValue(value, 'number');
+      actual = normalizeNumberValue(value);
       if (expected == null || actual == null) {
         return false;
       }
@@ -43892,7 +45353,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       operator === 'lte' ||
       operator === 'lt' ||
       operator === 'ne' ||
-      operator === 'eq'
+      operator === 'eq' ||
+      operator === 'in'
     ) {
       return operator;
     }
@@ -44170,6 +45632,7 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     getIconConfigWidth: getIconConfigWidth,
     getMaskOptions: getMaskOptions,
     getNumberPrecision: getNumberPrecision,
+    normalizeNumberValue: normalizeNumberValue,
     hasClass: hasClass,
     hasExcelFilterEntries: hasExcelFilterEntries,
     isDateLikeEditorType: isDateLikeEditorType,
@@ -44209,6 +45672,8 @@ function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     hasClass: hasClass,
     isDateLikeEditorType: isDateLikeEditorType,
     normalizeColorValue: normalizeColorValue,
+    normalizeNumberValue: normalizeNumberValue,
+    rowMatchesExcelFilters: rowMatchesExcelFilters,
     sanitizeDateEditorText: sanitizeDateEditorText,
     toNumber: toNumber,
     trimText: trimText
@@ -50619,10 +52084,11 @@ function createPivotWorkspaceFactory(
 }
 
 global.fabui = global.fabui || {};
-global.fabui.version = "2026.8.8";
+global.fabui.version = "2026.10.22";
 global.fabui.setConfig = setConfig;
 global.fabui.getConfig = getConfig;
 global.fabui.Clipboard = Clipboard;
+global.fabui.Excel = createExcelNamespace();
 global.fabui.editorDefinitions = createEditorDefinitions();
 global.fabui.Control = Control;
 global.fabui.collections = { CollectionView: CollectionView };

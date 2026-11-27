@@ -27,12 +27,18 @@ const javascriptSources = [
   'grid/fabgrid-filter-ui.js',
   'grid/fabgrid-selection.js',
   'grid/fabgrid-editor-runtime.js',
+  'grid/fabgrid-combogrid-editor.js',
   'editbox/editbox-definitions.js',
   'editbox/editor-icons.js',
+  'editbox/text-editbox.js',
   'editbox/date-popup.js',
   'editbox/combo-popup.js',
   'editbox/color-popup.js',
   'grid/fabgrid.js',
+  'editbox/combo-editbox.js',
+  'editbox/combogrid-popup.js',
+  'editbox/combogrid-editbox.js',
+  'editbox/editbox-base.js',
   'pivot/pivot-utils.js',
   'pivot/pivot-engine.js',
   'pivot/pivot-chart.js',
@@ -42,6 +48,9 @@ const javascriptSources = [
   'pivot/pivot-workspace.js'
 ];
 const componentStyleSources = [
+  'core/native-controls.css',
+  'editbox/text-editbox.css',
+  'editbox/combogrid-editbox.css',
   'chart/chart.css',
   'grid/fabgrid.css',
   'pivot/pivot-chart.css',
@@ -76,7 +85,7 @@ const liteIconSelectors = [
 const themeSources = ['theme/fabgrid.default.css'];
 
 function banner(name) {
-  return '/*! FabUI Lite ' + name + ' | FabGrid, TreeGrid, Pivot and Chart */\n';
+  return '/*! FabUI Lite ' + name + ' | FabGrid, TreeGrid, Pivot, Chart, ComboBox and ComboGrid */\n';
 }
 
 function readSource(file) {
@@ -196,6 +205,9 @@ function createBrowserJavascriptBundle() {
     'global.fabui.collections = { CollectionView: CollectionView };\n' +
     'global.fabui.chart = createChartNamespace();\n' +
     'global.fabui.FabGrid = createFabGridFactory(global.fabui.editorDefinitions, getConfig);\n' +
+    //2026.10.30 by codex, Publish the shared EditBox facade with only ComboBox dependencies in Lite.
+    'var LiteTextBox = createTextBoxFactory(global.fabui.editorDefinitions);\n' +
+    'global.fabui.EditBox = createEditBoxBaseFactory(global.fabui.editorDefinitions, { text: LiteTextBox, combo: createComboBoxFactory(LiteTextBox, global.fabui.editorDefinitions), combogrid: createComboGridFactory(LiteTextBox, global.fabui.editorDefinitions, global.fabui.FabGrid) });\n' +
     'global.fabui.CellType = CellType;\n' +
     'global.fabui.pivot = {};\n' +
     'global.fabui.pivot.PivotAggregate = PivotAggregate;\n' +
@@ -209,6 +221,7 @@ function createBrowserJavascriptBundle() {
     'global.fabui.pivot.PivotShowAs = PivotShowAs;\n' +
     'global.fabui.pivot.PivotShowTotals = PivotShowTotals;\n' +
     'var localeManager = createLocaleManager();\n' +
+    'global.fabui.EditBox = localeManager.registerTarget("EditBox", global.fabui.EditBox);\n' +
     'global.fabui.chart.Chart = localeManager.registerTarget("Chart", global.fabui.chart.Chart);\n' +
     'global.fabui.chart.Pie = localeManager.registerTarget("Pie", global.fabui.chart.Pie, "Chart");\n' +
     'global.fabui.FabGrid = localeManager.registerTarget("FabGrid", global.fabui.FabGrid);\n' +
@@ -250,6 +263,9 @@ function verifyBuildOutput(javascript) {
     'createCheckBoxFactory',
     'createDiagramFactory',
     'createEditBoxFactory',
+    'createNumberBoxFactory',
+    'createDateBoxFactory',
+    'createTimeBoxFactory',
     'createFileBoxFactory',
     'createFormFactory',
     'createLayoutFactory',
@@ -262,7 +278,9 @@ function verifyBuildOutput(javascript) {
   ];
   if (javascript.indexOf('global.fabui.FabGrid = createFabGridFactory') < 0 ||
       javascript.indexOf('global.fabui.chart = createChartNamespace()') < 0 ||
-      javascript.indexOf('global.fabui.pivot.PivotWorkspace = createPivotWorkspaceFactory') < 0) {
+      javascript.indexOf('global.fabui.pivot.PivotWorkspace = createPivotWorkspaceFactory') < 0 ||
+      javascript.indexOf('combogrid: createComboGridFactory(') < 0 ||
+      javascript.indexOf('combo: createComboBoxFactory(') < 0) {
     throw new Error('FabUI Lite is missing FabGrid, Pivot or Chart.');
   }
   if (javascript.indexOf('global.fabui.Chart =') >= 0) {
@@ -331,5 +349,5 @@ copyCssAssets(css);
 verifyBuildOutput(javascript);
 
 console.log(minOnly ?
-  'Built minified FabUI Lite bundles with FabGrid, TreeGrid, Pivot, Chart and required dependencies.' :
-  'Built FabUI Lite bundles with FabGrid, TreeGrid, Pivot, Chart and required dependencies.');
+  'Built minified FabUI Lite bundles with FabGrid, TreeGrid, Pivot, Chart, ComboBox, ComboGrid and required dependencies.' :
+  'Built FabUI Lite bundles with FabGrid, TreeGrid, Pivot, Chart, ComboBox, ComboGrid and required dependencies.');

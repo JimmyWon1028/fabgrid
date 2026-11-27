@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabGrid Star Sizing</title>
+  <link id="gridCss" rel="stylesheet" href="../src/fabui.css?v=20261022-star-sizing-v1">
+  <style>
+    body { margin: 20px; font: 14px sans-serif; }
+    #container { width: 800px; max-width: 100%; resize: horizontal; overflow: hidden; padding-bottom: 16px; }
+    #grid { width: 100%; height: 280px; }
+    #result { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <p>Column widths: 100, *, 3*. Resize the container using its lower-right corner.</p>
+  <div id="container"><div id="grid"></div></div>
+  <pre id="result">Running browser checks...</pre>
+  <script type="module">
+    var result = { passed: false, checks: [] };
+    var output = document.getElementById('result');
+    var container = document.getElementById('container');
+    var host = document.getElementById('grid');
+    var grid;
+    function settle() { return new Promise(function(resolve) { setTimeout(resolve, 80); }); }
+    function check(name, condition) {
+      if (!condition) { throw new Error(name); }
+      result.checks.push(name);
+    }
+    function near(a, b) { return Math.abs(a - b) <= 1; }
+    function available() {
+      var nativeGutter = grid.bodyScroll.offsetWidth - grid.bodyScroll.clientWidth;
+      return grid.bodyScroll.clientWidth - grid.getFixedLeftWidth() -
+        Math.max(0, grid.getVerticalScrollbarGutterSize() - nativeGutter);
+    }
+    function total() { return grid.columns.reduce(function(sum, c) { return sum + c.renderWidth; }, 0); }
+    function ratio() {
+      var remaining = available() - grid.columns[0].renderWidth;
+      return near(grid.columns[1].renderWidth, remaining / 4) && near(grid.columns[2].renderWidth, remaining * 3 / 4);
+    }
+    function rows(count) { return Array.from({ length: count }, function(value, i) { return { a: i, b: 'Star ' + i, c: i * 3 }; }); }
+    function definitions(widths) { return widths.map(function(width, i) { return { binding: ['a', 'b', 'c'][i], header: ['Fixed', 'Star', 'Three stars'][i], width: width }; }); }
+    try {
+      var fabui;
+      if (new URLSearchParams(location.search).get('dist') === '1') {
+        await new Promise(function(resolve, reject) {
+          var css = document.getElementById('gridCss');
+          css.onload = resolve;
+          css.onerror = reject;
+          css.href = '../dist/fabui.css?v=20261022-star-sizing-v1';
+        });
+        await new Promise(function(resolve, reject) {
+          var script = document.createElement('script');
+          script.src = '../dist/fabui.min.js?v=20261022-star-sizing-v1';
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+        fabui = window.fabui;
+      } else {
+        fabui = (await import('../src/fabui.js?v=20261022-star-sizing-v1')).default;
+      }
+      grid = new fabui.FabGrid(host, {
+        columns: definitions([100, '*', '3*']), itemsSource: rows(3),
+        showRowHeaders: true, rowHeaderWidth: 60, showFooter: true,
+        footerLabel: 'Footer', frozenColumns: 1, frozenRightColumns: 1
+      });
+      window.starSizingGrid = grid;
+      check('first synchronous render fills the viewport', near(total(), available()));
+      await settle();
+      check('mixed fixed and weighted stars', grid.columns[0].renderWidth === 100 && ratio());
+      for (var width of [600, 1000, 700]) {
+        container.style.width = width + 'px';
+        await settle();
+        check('ResizeObserver at container width ' + width, near(total(), available()) && ratio());
+      }
+      check('container resize retains configured weights', grid.columns[1].width === '*' && grid.columns[2].width === '3*');
+      grid.setItemsSource(rows(100));
+      await settle();
+      check('vertical scrollbar leaves no horizontal overflow', near(total(), available()) && grid.bodyScroll.scrollWidth <= grid.bodyScroll.clientWidth + 1);
+      var withScrollbar = total();
+      grid.setItemsSource([]);
+      await settle();
+      check('empty rows release vertical scrollbar occupancy', near(total(), available()) && total() >= withScrollbar);
+      grid.setColumnVisible(grid.columns[1], false);
+      await settle();
+      check('hidden star releases its weight', grid.columns[1].renderWidth === 0 && near(total(), available()));
+      grid.setColumnVisible(grid.columns[1], true);
+      grid.setColumns(definitions([100, '*', '*']));
+      await settle();
+      check('equal weights', near(grid.columns[1].renderWidth, grid.columns[2].renderWidth));
+      grid.setColumns(definitions([100, '0.5*', '1.5*']));
+      await settle();
+      check('fractional weights', ratio());
+      grid.setColumns(definitions([100, '*']));
+      await settle();
+      check('one star fills remaining space', near(total(), available()));
+      grid.setColumns(definitions([500, '*', '3*']));
+      container.style.width = '300px';
+      await settle();
+      check('insufficient width retains minimums and horizontal scrolling', grid.columns[1].renderWidth === 20 && grid.columns[2].renderWidth === 20 && grid.bodyScroll.scrollWidth > grid.bodyScroll.clientWidth);
+      container.style.width = '800px';
+      grid.setColumns(definitions([100, '*', '3*']));
+      grid.setItemsSource(rows(30));
+      await settle();
+      var target = grid.columns[1];
+      grid.autoSizeColumn(target);
+      check('AutoFit converts only its target to pixels', typeof target.width === 'number' && grid.columns[2].width === '3*' && near(total(), available()));
+      grid.setColumns(definitions([100, '*', '3*']));
+      await settle();
+      var before = grid.columns[1].renderWidth;
+      var handle = host.querySelector('[data-resize-col="1"]');
+      var rect = handle.getBoundingClientRect();
+      handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: rect.left + 2, clientY: rect.top + 2 }));
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: rect.left + 32, clientY: rect.top + 2 }));
+      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: rect.left + 32, clientY: rect.top + 2 }));
+      await settle();
+      check('header pointer drag converts its star to fixed pixels', typeof grid.columns[1].width === 'number' && near(grid.columns[1].renderWidth, before + 30) && near(total(), available()));
+      grid.setColumns(definitions([100, '*', '3*']));
+      container.style.display = 'none';
+      await settle();
+      container.style.width = '900px';
+      container.style.display = '';
+      await settle();
+      check('hidden container recovers when shown', near(total(), available()) && grid.columns[1].width === '*');
+      var rightHeader = grid.headerFrozenRight.querySelector('.fg-header-cell');
+      var rightBody = grid.frozenRightLayer.querySelector('.fg-cell');
+      var rightFooter = grid.footerFrozenRight.querySelector('.fg-footer-cell');
+      check('frozen header body and footer share pixel widths', rightHeader && rightBody && rightFooter && near(rightHeader.getBoundingClientRect().width, rightBody.getBoundingClientRect().width) && near(rightFooter.getBoundingClientRect().width, rightBody.getBoundingClientRect().width));
+      var retainedHeader = grid.headerFrozenRight.firstElementChild;
+      var retainedFooter = grid.footerFrozenRight.firstElementChild;
+      grid.bodyScroll.scrollTop = 200;
+      await settle();
+      check('scrolling preserves star definitions and layout', grid.columns[1].width === '*' && near(total(), available()) && retainedHeader === grid.headerFrozenRight.firstElementChild && retainedFooter === grid.footerFrozenRight.firstElementChild);
+      result.passed = true;
+      result.widths = grid.columns.map(function(c) { return { width: c.width, renderWidth: c.renderWidth }; });
+      result.viewport = available();
+    } catch (error) {
+      result.error = error.stack || String(error);
+    }
+    output.textContent = JSON.stringify(result, null, 2);
+    output.dataset.complete = 'true';
+  </script>
+</body>
+</html>

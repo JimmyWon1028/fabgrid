@@ -761,6 +761,8 @@ export function createEditorDefinitions() {
       }
     }
   };
+  //2026.10.30 by codex, ComboGrid shares ComboBox value formatting without adding a Grid editor type.
+  definitions.combogrid = Object.assign({}, definitions.combo, { type: 'combogrid' });
   definitions.textbox = definitions.text;
   definitions.numberbox = definitions.number;
   definitions.datebox = definitions.date;

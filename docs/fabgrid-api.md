@@ -381,7 +381,8 @@ const columns = [
 | --- | --- | --- |
 | `binding` | `string` | 對應資料欄位，可使用安全的巢狀路徑。 |
 | `header` | `string` | 顯示於欄位標題的文字。 |
-| `width` | `number` | 欄寬；未設定時使用 Grid `columnMinWidth`（預設 `20`）。明確設定的初始 `width` 可小於 `columnMinWidth`；Column 不提供 `minWidth`。 |
+| `width` | `number \| string` | 固定像素或正數星號權重，例如 `'*'`、`'1*'`、`'3*'`、`'0.5*'`；`'*'` 等同 `'1*'`。容器縮放保留設定值，實際像素另由 `renderWidth` 取得。未設定時使用 Grid `columnMinWidth`（預設 `20`）；明確設定的初始數字欄寬可小於此值。Column 不提供 `minWidth`。 |
+| `renderWidth` | `number`（唯讀） | 目前實際像素欄寬，隱藏欄回傳 `0`。星號欄會依可用寬度與全域最小欄寬重新計算。 |
 | `align` | `'left' \| 'center' \| 'right'` | 標題、內容與 editor 都沿用此對齊。 |
 | `dataType` | `'string' \| 'number' \| 'date' \| 'boolean'` | 排序、解析與資料值型別。`number` 會將有限數值字串移除半形千位逗號與空白後，在顯示、排序、Search Row／Excel-like 篩選、aggregate 與 XLSX 匯出時視為 Number；不修改 `itemsSource`，未格式化的 `getCellData()` 仍回傳原值。無效文字維持原樣顯示且不參與數值運算。時間值使用 `dataType: 'string'` 搭配 `editor: 'time'`。 |
 | `visible` | `boolean` | 是否顯示；資料仍會保留。 |
@@ -396,7 +397,7 @@ const columns = [
 | `cellTemplate` | `string \| ((ctx, cell) => string \| null)` | 產生 body cell HTML；預設為 `null`。函式也可直接修改 `cell` 並回傳 `null`。 |
 | `footer` / `footerFormatter` | `string \| function` | 自訂 footer 文字或格式化。 |
 | `aggregate` | `'sum' \| 'avg' \| 'average' \| 'count' \| 'min' \| 'max' \| function` | Footer 與群組列的聚合計算。 |
-| `editor` | `string \| object` | `text`、`number`、`time`、`date`、`combo` 或 `color`；舊 `*box` 名稱保留為相容別名。字串與 object 寫法都可搭配 Column `charcase`。 |
+| `editor` | `string \| object` | `text`、`number`、`time`、`date`、`combo`、`combogrid` 或 `color`；舊 `*box` 名稱保留為相容別名。字串與 object 寫法都可搭配 Column `charcase`。 |
 | `charcase` | `string` | 可設為 `upper` 或 `lower`，套用於 `text`、`combo`、`color` editor；`date`、`time`、`number` 不套用。只轉換 ASCII 英文字母，中文、數字、空白及符號維持原值。 |
 | `thousandsSeparator` | `boolean` | number 顯示千分位。 |
 | `precision` | `number` | number 顯示與提交時的小數位。 |
@@ -404,6 +405,20 @@ const columns = [
 | `maskValueIncludesLiterals` | `boolean` | 資料值是否保留 `/` 等遮罩字元。 |
 | `autoUnmask` | `boolean` | 所有 editor 類型預設為 `false`；複製與資料輸出時保留遮罩字面值。明確設為 `true` 時移除遮罩。 |
 | `validate` | `(args) => ValidationResult \| Promise<ValidationResult>` | 同步或非同步驗證；本機唯一值可呼叫 `args.isDuplicate(options?)`。 |
+
+星號欄寬範例：
+
+```js
+const columns = [
+  { binding: 'id', header: 'ID', width: 100 },
+  { binding: 'name', header: 'Name', width: '*' },
+  { binding: 'description', header: 'Description', width: '3*' }
+];
+```
+
+先扣除可見固定欄、列號、勾選欄與捲軸占位，其餘寬度由後兩欄依 `1:3` 分配；只有一個星號欄時填滿剩餘空間。隱藏欄不參與分配，可見的左右凍結欄參與同一次分配。星號欄以下限 `columnMinWidth` 分配（以整數像素向上取整），達下限後其餘空間重新分配；不足時保留下限與固定欄寬，產生水平捲動。分配以整數像素處理，比例可能有不到 `1px` 的捨入差異。
+
+容器／視窗縮放會自動重算並保留 `width` 字串；手動拖曳或 AutoFit 成功後，只有目標欄改為固定像素，其他星號欄重新分配。`allowResizing: false` 仍允許容器自動分配，但禁止該欄的拖曳與 AutoFit。`'0*'`、負權重、非有限值與無效字串沿用原本無效欄寬的 fallback；既有數字、`null`、負數及未指定值的處理保持原樣，不新增 Column `minWidth`／`maxWidth`。
 
 Footer aggregate 會依目前 `dataView` 快取；cell 編輯提交、`setCellData()`、資料來源更新、排序、篩選、分頁或遠端載入完成後會標記為 dirty，下一次 render 只額外重畫 Footer，不必連帶重建 Header。一般選取及資料未變更的重畫沿用快取。自訂 aggregate 若依賴 Grid 以外的狀態，請在狀態改變後呼叫 `refreshFooter()`；`column.footer` callback 不使用此快取。
 
@@ -639,6 +654,8 @@ var grid = new fabui.FabGrid('#grid', {
 | `clearExcelFilter(column)` | 依完整 `grid.columns` index 或欄位名稱清除 Excel-like filter。 |
 | `clearExcelFilters(source?)` | 清除全部 Excel-like filters。 |
 
+Search Row input 內建 `×` 清除按鈕，只在該 input 有內容時顯示。點擊後會取消待執行的搜尋排程，立即以 `setColumnSearch(column, '')` 更新實際篩選結果並將焦點留在該欄；遠端模式只發出一次更新查詢。其他欄位條件、全域搜尋、predicate 與該欄原本選擇的運算符都保留，與手動刪空 input 的語意一致。日期／下拉／顏色的對應 popup 會關閉；原有 `column.search.icons`／`column.searchIcons` 按鈕及 callback index 維持不變。
+
 Excel-like 篩選 popup 會掛載到頁面 popup layer，以 fixed position 對齊 Header filter icon，因此可以超出 Grid 高度。它會比較 Header 上方與下方的 viewport 可用空間，自動決定開啟方向與高度；候選值超出空間時只捲動 popup 內的值清單，不會增加 Grid 高度。這項行為不需要額外 option。
 
 候選值搜尋框有內容時，按「套用」只會保留符合搜尋文字且仍勾選的值；搜尋結果之外的隱藏候選值不會一起套用。清空搜尋文字後則回到完整候選值與原勾選狀態。
@@ -666,7 +683,7 @@ Search input 正在進行中文等輸入法 composition 時，`↑`／`↓` 與 
 | 方法 | 說明 |
 | --- | --- |
 | `load(params)` | 在遠端模式載入資料，回傳 `Promise<boolean>`。 |
-| `reload()` | 依目前狀態重新載入遠端資料。 |
+| `reload()` | 依目前狀態重新載入同一頁遠端資料並保留捲動位置；資料縮短時由可捲動範圍限制至新底端。刪除目前列後選取同一索引的下一筆，若已無下一筆則選上一筆；無資料時沒有 selected row。 |
 | `setPage(pageNumber)` | 切換頁碼。遠端模式回傳 `Promise<boolean>`，本機模式回傳 `boolean`。 |
 | `setPageSize(pageSize)` | 改變 page size 並回到第一頁。 |
 | `selectPage(pageNumber, pageSize)` | 同時設定頁碼與 page size。 |
@@ -1044,7 +1061,7 @@ var grid = new fabui.FabGrid('#grid', {
 | `columns` / `visibleColumns` | 全部欄位與目前可見欄位。 |
 | `frozenColumns` / `frozenRightColumns` | 目前左右凍結欄數。 |
 | `selectedRow` | 目前 active cell 所在列的唯讀 Row instance；沒有可用列時為 `null`。列索引與資料分別由 `selectedRow.index`、`selectedRow.dataItem` 取得。 |
-| `selectedItems` / `selectedRows` | 已選取的資料項目與 Row instance 陣列。 |
+| `selectedItems` / `selectedRows` | 已選取的資料項目與 Row instance 陣列。多選模式的 `selectedItems` 包含目前篩選與分頁範圍內已勾選的明細，群組折疊後仍可取得，不包含群組標題或群組 Footer；`selectedRows` 仍對應目前可視 view 的 Row instance。 |
 | `selectedRanges` | 目前 cell selection range；`Cell` 模式為單一 cell，`CellRange` 為正規化後的矩形範圍。 |
 | `activeCell` | 目前 active cell。 |
 | `editRange` | 唯讀的目前編輯範圍；編輯中回傳單一 cell 的 `{ row, col, row2, col2 }` 快照，`col`／`col2` 對應 `grid.columns` 並計入隱藏欄位，未編輯時為 `null`。 |
@@ -1122,12 +1139,58 @@ var columns = [
 - `mask`、`autoUnmask` 與遮罩字面值設定屬於 Column option，即使省略 `editor` 也有效；舊版放在 `editor` 內的寫法會在初始化時正規化到 Column。
 - `time`：預設使用 `99:99` 與 `autoUnmask: false`，也支援 `99:99:99`；分秒限制為 `00`–`59`，只有完整 `24:00`／`24:00:00` 可作為上限。可選 Spinner 依游標所在時、分或秒段落增減。
 - `date`：日期面板與日期遮罩；`mask: '9999/99'` 或 `'9999-99'` 時改用年份／月份選擇 popup。
-- `combo`：可編輯下拉選項；可配合 `editable: false` 停用文字輸入，或用 `limitToList` 限制為清單項目。Column `charcase` 會套用到輸入、選取後的顯示文字與提交比對，但不改變清單資料本身。
+- `combo`：編輯中且有內容時顯示淡灰色平面清空圖示；清空只更新待提交的值，沿用原本提交／取消流程。可編輯下拉選項；可配合 `editable: false` 停用文字輸入，或用 `limitToList` 限制為清單項目。Column `charcase` 會套用到輸入、選取後的顯示文字與提交比對，但不改變清單資料本身。
 - `color`：預設顯示 63 色加清除色彩的 8×8 精簡色盤；支援 `#RGB`、`#RGBA`、`#RRGGBB`、`#RRGGBBAA` 與標準 CSS 顏色名稱。名稱不分大小寫，可直接預覽並保留原輸入文字，例如 `red` 提交後仍為 `red`；hex 短格式仍會正規化，例如 `#f00` 成為 `#ff0000`。`palette` 可自訂色票，空字串項目代表清除色彩。
 
-雙擊 cell、按 `Enter` 或 `F2` 可開始編輯。只要 cell 正在編輯，`Enter` 都會提交並向右尋找下一個可編輯 cell；目前列找不到時，接續到下一列第一個可編輯 cell。`Shift+Enter` 則向左尋找，並可從列首回到上一列最後一個可編輯 cell。此行為不受 `editOnSelect` 影響。`editOnSelect: true` 時，`Tab`／`Shift+Tab` 也會向右／向左尋找且可跨列，上下方向鍵維持跨列連續編輯。`editOnSelect: false` 且允許編輯時，在 active cell 直接輸入可用字元會自動開始編輯並取代原內容；Tab／Shift+Tab 只提交並結束目前編輯，未由 Spinner 或已開啟 Popup 接管的方向鍵保留輸入框原生字元游標移動。`Escape` 一律取消。文字 Column 設定 `multiLine: true` 時 editor 使用 `<textarea>`，可以承載輸入或貼入的多行值，並沿用上述 Enter 導覽契約。此設定不改變 cell 的單行顯示與固定列高。FabGrid 只保留一個 active cell，active editor 必須與該 cell 相同；滑鼠單純離開 edit cell 時維持編輯不變，只有點擊或程式選取其他 cell 時才取消目前編輯，且不提交尚未完成的值。使用鍵盤讓焦點離開 Grid 時，`text`、`number`、`time`、`date`、`combo`、`color` editor 仍會提交目前值。連續編輯移出可視區時只捲動所需列數，active editor 會保持在可視區頂部或底部邊界，不會跳到第一列。
+雙擊 cell、按 `Enter` 或 `F2` 可開始編輯。只要 cell 正在編輯，`Enter` 都會提交並向右尋找下一個可編輯 cell；目前列找不到時，接續到下一列第一個可編輯 cell。`Shift+Enter` 則向左尋找，並可從列首回到上一列最後一個可編輯 cell。此行為不受 `editOnSelect` 影響。`editOnSelect: true` 時，`Tab`／`Shift+Tab` 也會向右／向左尋找且可跨列，上下方向鍵維持跨列連續編輯。`editOnSelect: false` 且允許編輯時，在 active cell 直接輸入可用字元會自動開始編輯並取代原內容；Tab／Shift+Tab 只提交並結束目前編輯，未由 Spinner 或已開啟 Popup 接管的方向鍵保留輸入框原生字元游標移動。`Escape` 一律取消。文字 Column 設定 `multiLine: true` 時 editor 使用 `<textarea>`，可以承載輸入或貼入的多行值，並沿用上述 Enter 導覽契約。此設定不改變 cell 的單行顯示與固定列高。FabGrid 只保留一個 active cell，active editor 必須與該 cell 相同；滑鼠單純離開 edit cell 時維持編輯不變，點擊其他 cell 時會先提交目前值再切換；程式選取其他 cell 則取消目前編輯，不提交尚未完成的值。使用鍵盤讓焦點離開 Grid 時，`text`、`number`、`time`、`date`、`combo`、`color` editor 仍會提交目前值。連續編輯移出可視區時只捲動所需列數，active editor 會保持在可視區頂部或底部邊界，不會跳到第一列。
 
 FabGrid 與 `fabui.EditBox` 共用 editor definitions 與主要 options。Icon descriptor 統一為 `{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }`；舊欄位名稱只保留相容。`keepFocus: false` 允許 `onClick` 將焦點同步交給外部 popup，不會提交或重新聚焦目前的 Grid editor；callback 結束後，後續失焦仍維持原本的提交與驗證行為。`iconCls` 可使用外部普通 CSS class 定義 `background` 或 `background-image`，不需要加上 `:root` 或 `!important`。
+
+### ComboGrid cell editor
+
+`editor.type: 'combogrid'` 是 core 與 Lite 都支援的正式 cell editor，直接沿用 Grid 的編輯生命週期，不需要 cellTemplate、自訂浮層或應用端事件橋接：
+
+```js
+{
+  binding: 'detailitem',
+  header: '明細項目',
+  width: 100,
+  isRequired: false,
+  editor: {
+    type: 'combogrid',
+    valueField: 'item',
+    textField: 'item',
+    data: rows,
+    columns: [
+      { binding: 'item', header: '項目', width: 60 },
+      { binding: 'ordno', header: '採購單號', width: 160 },
+      { binding: 'prdno', header: 'IPN', width: 250 },
+      { binding: 'dcno', header: 'DateCode', width: 100 }
+    ]
+  }
+}
+```
+
+業務欄位只由外部定義；下拉內容重用獨立 ComboGrid 的 ComboGridPopup 與 FabGrid。
+未編輯時只渲染文字；進入編輯後使用填滿整格的原生 Grid input 與共同 activeCellBorder，不建立內縮的 EditBox 外框。
+清除鈕位於下拉箭頭左側，內容為空時隱藏；選取非空值或取消後重新編輯原值時恢復，箭頭位置保持不變。100px 寬度下的 010／040 可保留完整文字與兩個按鈕。
+
+預設單選、`editable: false`、`limitToList: true`，可用清除鈕或 Delete／Backspace 留白。
+`data`、`columns`、`valueField`、`textField` 以及 panel 的尺寸／對齊選項與 ComboGrid 共用；
+`valueField` 寫入資料，編輯與未編輯文字都依既有 combo 規則顯示 `textField`。
+程式 `getCellData()` 回傳原值；`grid.cells.getCellData(row, col, true)` 回傳格式化文字。
+
+雙擊、Enter、F2、editOnSelect 都沿用 Grid 規則，Alt+Down／F4 也可直接進入編輯並展開。
+下拉方向鍵只預覽，Enter 選取並收起面板，此時仍為草稿；再按 Enter 才沿 Grid 契約提交及移往下一個可編輯 cell。
+下拉已開啟時 Escape 只取消預覽並收起；再次 Escape 取消整次編輯。
+Tab／Shift+Tab、失焦、點擊其他 cell、程式選取其他 cell、同步／非同步驗證、可取消的編輯事件皆沿用原有 Grid 契約。
+焦點進入自己的下拉仍屬於同次編輯；捲動讓編輯格離開可視區會關閉下拉，重新編輯時重新定位。
+Dispose 會移除下拉 Grid 與 listener；下拉外框、表頭及 body 框線直接沿用 FabGrid 的原生樣式與外部主題，不額外改成實線或疊加第二層外框。
+
+Grid 的 icon 預留 padding 限定於真正的 `.fg-editor` input；獨立 ComboGrid 由 addon 佔位，
+不再重複套用 Grid 的 26px padding。既有 combo、date、color 與 custom icons cell editor 的預留空間仍保留。
+
+Source Demo：[ComboGrid](../demo/dev-combogrid.html)。
 
 日期、清單與顏色 editor／Search Row 分別共用 DatePopup、ComboPopup 與 ColorPopup。Grid 的 `color` cell editor 點選色票或清除色彩後會立即關閉 popup。完整 options 請見 [EditBox API](./editbox-api.md)。
 
