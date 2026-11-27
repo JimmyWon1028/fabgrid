@@ -4,6 +4,8 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import Vue from 'vue';
+import { createFabGridFactory } from '../src/grid/fabgrid.js';
 import { createFabGridVue, createGridOptions, normalizeColumnProps, toKebabCase } from '../packages/fabgrid-vue/src/fabgrid-vue.js';
 
 test('Vue wrapper converts core event names to kebab case', function() {
@@ -71,6 +73,96 @@ test('Vue wrapper forwards cell selection options', function() {
 
   assert.equal(createGridOptions(vm).selectionMode, 'CellRange');
   assert.equal(createGridOptions(vm).highlightActiveRow, false);
+});
+
+test('Vue row-click selection prop preserves core defaults and overrides gridOptions when supplied', function() {
+  var plugin = createFabGridVue(Vue, { FabGrid: function() {} });
+  var Component = Vue.extend(plugin.FabGrid);
+  var cases = [
+    { propsData: {}, expected: undefined },
+    { propsData: { gridOptions: { selectRowOnCellClick: false } }, expected: false },
+    { propsData: { selectRowOnCellClick: false }, expected: false },
+    { propsData: { gridOptions: { selectRowOnCellClick: false }, selectRowOnCellClick: true }, expected: true },
+    { propsData: { gridOptions: { selectRowOnCellClick: true }, selectRowOnCellClick: false }, expected: false }
+  ];
+
+  cases.forEach(function(entry) {
+    var vm = new Component({ propsData: entry.propsData });
+    try {
+      assert.equal(createGridOptions(vm).selectRowOnCellClick, entry.expected);
+    } finally {
+      vm.$destroy();
+    }
+  });
+});
+
+test('Vue row-click selection watcher updates the core property and tolerates lifecycle gaps', async function() {
+  var CoreGrid = createFabGridFactory({});
+  var plugin = createFabGridVue(Vue, { FabGrid: CoreGrid });
+  var Component = Vue.extend(plugin.FabGrid);
+  var vm = new Component();
+  var grid = Object.create(CoreGrid.prototype);
+  grid.options = {};
+  grid.dispose = function() {};
+
+  try {
+    vm.selectRowOnCellClick = false;
+    await vm.$nextTick();
+    vm.control = grid;
+    vm.selectRowOnCellClick = true;
+    await vm.$nextTick();
+    assert.equal(grid.options.selectRowOnCellClick, true);
+    vm.selectRowOnCellClick = false;
+    await vm.$nextTick();
+    assert.equal(grid.selectRowOnCellClick, false);
+    vm.selectRowOnCellClick = undefined;
+    await vm.$nextTick();
+    assert.equal(grid.selectRowOnCellClick, false);
+  } finally {
+    vm.$destroy();
+  }
+  assert.doesNotThrow(function() {
+    plugin.FabGrid.watch.selectRowOnCellClick.call(vm, true);
+  });
+});
+
+test('Vue selected-row-changed forwards core args and removes its subscription on destroy', function() {
+  var CoreGrid = createFabGridFactory({});
+  var plugin = createFabGridVue(Vue, { FabGrid: CoreGrid });
+  var Component = Vue.extend(plugin.FabGrid);
+  var vm = new Component();
+  var grid = Object.create(CoreGrid.prototype);
+  var received = [];
+  var previousItem = { id: 1 };
+  var item = { id: 2 };
+  var args = {
+    reason: 'selection',
+    row: { index: 1, dataItem: item },
+    rowIndex: 1,
+    dataItem: item,
+    previousRowIndex: 0,
+    previousDataItem: previousItem
+  };
+  grid.wijmoEvents = {};
+  grid.createWijmoEvents();
+  grid.dispose = function() {};
+  vm.control = grid;
+  vm.$on('selected-row-changed', function(value) { received.push(value); });
+
+  try {
+    vm.bindGridEvents();
+    grid.selectedRowChanged.raise(grid, args);
+    assert.equal(received.length, 1);
+    assert.equal(received[0], args);
+    assert.equal(grid.selectedRowChanged._hasHandlers(), true);
+    vm.destroyControl();
+    assert.equal(grid.selectedRowChanged._hasHandlers(), false);
+    grid.selectedRowChanged.raise(grid, { reason: 'itemsSource' });
+    assert.equal(received.length, 1);
+    assert.equal(vm._eventBindings.length, 0);
+  } finally {
+    vm.$destroy();
+  }
 });
 
 test('Vue wrapper routes filter options through the core setters', function() {

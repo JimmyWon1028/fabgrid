@@ -28,10 +28,10 @@ import {
   isMaskValueIncludingLiterals
 } from './fabgrid-editor.js';
 import { isPromiseLike, normalizeValidationResult } from './fabgrid-editor.js';
-import { installFabGridView } from './fabgrid-view.js?v=20261030-combogrid-cell-v2';
+import { installFabGridView } from './fabgrid-view.js?v=20261127-auto-row-heights-v1';
 import { installFabGridFilterUi } from './fabgrid-filter-ui.js?v=20261030-combogrid-cell-v2';
-import { installFabGridSelection } from './fabgrid-selection.js?v=20261030-combogrid-cell-v2';
-import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261127-combo-clear-v1';
+import { installFabGridSelection } from './fabgrid-selection.js?v=20261127-auto-row-heights-v1';
+import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261127-auto-row-heights-v1';
 import { CellType, GroupRow, Row, createGridPanel } from './fabgrid-types.js?v=20260716-row-types-v1';
 import { Control, registerControl, unregisterControl } from '../core/control.js?v=20260716-control-events-v3';
 import { DatePopup } from '../editbox/date-popup.js?v=20260725-remove-mono-variants-v1';
@@ -155,6 +155,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
 
   var DEFAULT_OPTIONS = {
     rowHeight: 31,
+    autoRowHeights: false,
     columnMinWidth: 20,
     headerHeight: 31,
     overscanRows: 8,
@@ -601,6 +602,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     this.raf = 0;
     this._scheduledRenderScrollOnly = null;
     this._lastScrollRenderStats = null;
+    this._autoRowHeightState = null;
     this._resizeObserver = null;
     this.scrollLinkedHorizontalRaf = 0;
     this.disposed = false;
@@ -2202,6 +2204,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       return;
     }
     this.disposed = true;
+    this._autoRowHeightState = null;
     this._rowDropSeq += 1;
     this._rowDropPending = false;
     this._rowDropPendingSeq = 0;
@@ -2416,7 +2419,9 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     if (clientY < bodyRect.top || clientY > bodyRect.bottom) {
       return null;
     }
-    rowIndex = Math.floor((this.bodyScroll.scrollTop + clientY - bodyRect.top) / this.options.rowHeight);
+    rowIndex = this.options.autoRowHeights === true ?
+      this.getRowIndexAtOffset(this.bodyScroll.scrollTop + clientY - bodyRect.top) :
+      Math.floor((this.bodyScroll.scrollTop + clientY - bodyRect.top) / this.options.rowHeight);
     if (rowIndex < 0 || rowIndex >= this.view.length) {
       return null;
     }
@@ -3585,11 +3590,25 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
           this.render();
         }
       },
+      //2026.11.27 by codex, Preserve fixed-height scrolling unless automatic row measurement is enabled.
+      autoRowHeights: {
+        configurable: true,
+        get: function() {
+          return this.options.autoRowHeights === true;
+        },
+        set: function(value) {
+          if (this.options.autoRowHeights === (value === true)) return;
+          this.options.autoRowHeights = value === true;
+          this._autoRowHeightState = null;
+          this.refresh();
+        }
+      },
       scrollSize: {
         get: function() {
           return {
             width: this.totalWidth,
-            height: this.view.length * this.options.rowHeight
+            height: this.options.autoRowHeights === true ? this.getRowsHeight() :
+              this.view.length * this.options.rowHeight
           };
         }
       },

@@ -97,6 +97,8 @@
 - FabGrid 點擊 Header 或呼叫 `toggleSort()` 排序後可以將垂直捲動回到第一列。直接呼叫 `toggleSort()` 必須保留 `bodyScroll.scrollLeft`；點擊 Header 時，已完整可見的非凍結欄也必須保留水平位置，只有該欄部分被凍結區或右側邊界遮住時，才可做最小幅度的水平調整讓整欄可見，不得跳回水平起點。
 - FabGrid `frozenColumns` 與 `frozenRightColumns` 必須依完整欄位順序決定左右凍結範圍；`visible: false` 的 hidden 欄位仍計入指定數量，但不產生可見凍結 cell，也不得讓凍結範圍向後多吃可見欄位。
 - FabGrid scroll render 必須重用已完成的 layout；只有水平可視欄位 range 改變時才重建 Header／Footer，純垂直捲動不得重建 Header、Footer 或 Pager。Row Header、selection 與 body virtualization 仍須跟隨目前 row range 更新，不得因最佳化留下舊 cell。
+- FabGrid `autoRowHeights` 預設為 `false`，關閉時保留單行顯示、固定 `rowHeight` 與原有捲動流程；啟用時沿用 Megatower 的可視列量測與快取，只量測進入 viewport 的資料列，`rowHeight` 作為最低列高。欄位未設 `wordWrap` 或設為 `true` 使用 `pre-wrap`，`false` 使用 `pre`，保留 formatter 指定的 `whiteSpace`；寬度、可見欄與字型改變時重建量測快取，排序／篩選依 item 保留可用量測。凍結欄、列號、勾選欄、捲軸、editor、PageUp／PageDown 與 Pivot 合併列頭須跟隨量測 offsets；首次捲入未量測列可立即 render，已快取列沿用既有排程。Runtime `autoRowHeights` 切換與 dispose 必須清理快取。
+- `autoRowHeights` 已整合至 Grid／Pivot 原始碼並隨 bundle 統一壓縮，不再以 Megatower 檔尾補丁方式提供。`scrollIntoView()` 首次定位也使用已量測列高與 offsets，維持最小捲動；render 後仍保留新量測造成位置改變時的可視修正。2026-11-27 與原 Megatower 補丁版比對：各 27 項功能檢查通過，25 組列高、位置、捲動與快取快照相同；此結果只涵蓋該組測試，不代表所有情境的全面等價。原補丁版因含未壓縮擴充而較大；同日後續核對，本機 Megatower 副本已與專案 Lite 的大小及 SHA-256 完全相同。
 - FabGrid `syncScrollRender` 預設為 `false`，同一 animation frame 內的連續 scroll event 必須合併為一次 scroll-only render；凍結欄、右凍結欄、Row Header、selection pane 與自訂 scrollbar thumb 必須在 render 前先跟隨目前原生 scroll 位置。設為 `true` 時才在 scroll event 內同步 render。
 - FabGrid Footer aggregate 必須依目前 `dataView` 世代快取；`applyView()`、cell 編輯寫值、`setCellData()` 與 `invalidate()` 後使快取失效並標記 dirty，下一次 render 必須只額外重畫 Footer，不得因純垂直 render 漏掉更新或連帶重建 Header。公式直接更新其他 cell（包含 `isReadOnly` 欄位）後呼叫 `invalidate()` 也必須重算所有 Footer aggregate。一般資料未變更的 render／selection 沿用快取；`refreshFooter()` 清除快取並重畫 Footer，供依賴外部狀態的自訂 aggregate 手動更新。`column.footer` function／固定值不納入 aggregate 快取。
 - FabGrid `footerRows` 定義多列 Footer，`footerHeight` 是每列高度；未設定時必須維持既有單列 `footerLabel`、`column.footer` 與 `aggregate` 行為。Footer API 與 `columnFooters`／`bottomLeftCells` panel 必須同時支援列 index 或 `key`；`formatItem.e.row`、hitTest、AutoFit 與 Excel 匯出都必須保留實際 Footer 列 index。Footer 的有限數字值預設靠右並顯示千位分隔，明確的 `footerFormatter` 仍優先。
@@ -248,7 +250,7 @@ fabgrid-jquery
 - FabGrid Column 的 `isRequired` 預設為 `false`；只有明確設為 `true` 時才啟用內建必填驗證。`null`、`undefined`、空字串與純空白必須產生 `type: 'required'` 的 validation error 並加入 `invalidItems`，數值 `0` 與 boolean `false` 必須視為有效；必填驗證通過後才執行既有 `column.validate`，值修正後必須清除對應錯誤。
 - FabGrid `invalidItems` 必須隨資料與欄位生命週期更新：資料列刪除、`setItemsSource()`、CollectionView／遠端資料取代、TreeGrid 刪除與跨 Grid 拖曳移出後，要移除不再屬於該 Grid 的同步及 pending 非同步錯誤；排序、篩選、分頁、列重排、欄位顯示與欄位重排後，所有保留項目的 row／column index 與 number 必須同步。只被篩選、分頁或群組收合隱藏但仍存在資料來源的列不得移除錯誤，僅將目前不可見的 row index 設為 `-1`。
 - FabGrid Column `validate(args)` 必須提供本機 `args.isDuplicate(options?)`；它使用目前 binding、新值與完整本機 source，自動排除目前 item。`null`、`undefined`、空字串與純空白永遠允許重複，非空白字串先 trim 後比較且預設區分大小寫，`{ ignoreCase: true }` 時忽略大小寫；必須支援 Array、CollectionView、`observeItemsSource`、巢狀 binding 與 TreeGrid。
-- FabGrid Column 的 `multiLine` 預設為 `false`；只有文字型 cell editor 在設為 `true` 時改用可承載換行內容的 `<textarea>`。此設定只允許 editor 保存輸入或貼入的多行值，不得改變目前 `editOnSelect` 的鍵盤契約；body cell 仍保持單行顯示與固定列高。
+- FabGrid Column 的 `multiLine` 預設為 `false`；只有文字型 cell editor 在設為 `true` 時改用可承載換行內容的 `<textarea>`。此設定只允許 editor 保存輸入或貼入的多行值，不得改變目前 `editOnSelect` 的鍵盤契約；未啟用 `autoRowHeights` 時 body cell 仍保持單行顯示與固定列高，單獨設定 `multiLine` 不啟用自動列高。
 - FabGrid `hasFocus` 是唯讀 boolean property；目前 `document.activeElement` 位於該 Grid root 內時回傳 `true`，否則回傳 `false`。頁面有多個 Grid 時，同一時間最多只能有一個 Grid 的 `hasFocus` 為 `true`。
 - 頁面有多個或巢狀 FabGrid 時，鍵盤事件只能由最後取得 pointer／焦點且為 event target 所屬最近 `.fg-root` 的 instance 處理；作用中 Grid 必須以跨 bundle 共用的 document marker 保存，且 Grid 消化方向鍵、Page、Home 或 End 導覽後必須停止事件冒泡，讓頁面轉送事件或焦點暫時回到頁面層時仍只處理一次，外層或其他 Grid 不得同步移動 selection。
 - FabGrid `stopNavigation` 預設為 `false`；設為 `true` 時只封鎖使用者觸發的鍵盤導覽、cell／row 選取、滑鼠滾輪、觸控與捲軸捲動，必須保留目前 selected row 與 viewport。程式呼叫的選取、捲動與資料更新 API 不受限制；設回 `false` 後恢復使用者操作。
@@ -725,6 +727,7 @@ Wrapper 職責：
 - props watcher 只監聽 root reference，呼叫 core setters；大型 `itemsSource` 與 `columns` 不使用 deep watch。
 - Vue 2 大型唯讀資料 Demo 使用 `Object.freeze(rows)` 避免 deep observer；資料更新以替換 root array reference 進行。
 - 將 core events 轉成 kebab-case Vue events，handler 必須在 destroy 時解除。
+- Vue wrapper 支援 `selectRowOnCellClick` prop 與 runtime watcher，未傳入時保留 `gridOptions` 或 core 預設，明確傳入時 prop 優先；`selectedRowChanged` 必須以 `selected-row-changed` 轉發原始參數物件，並在 destroy 時解除 handler。
 - `control` 保持 non-reactive，透過 component ref 公開底層 FabGrid instance。
 - `columns` prop 優先於 declarative `FabGridColumn`，兩者不可合併。
 - browser wrapper bundle 依賴全域 `Vue` 與 `fabui`。

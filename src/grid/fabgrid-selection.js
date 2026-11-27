@@ -2064,6 +2064,17 @@ export function installFabGridSelection(FabGrid, context) {
     if (!this.view.length || !this.bodyScroll || !direction) {
       return;
     }
+    //2026.11.27 by codex, Page through measured offsets while retaining the selected row viewport inset.
+    if (this.options.autoRowHeights === true) {
+      currentRow = this.selection.row;
+      relativeTop = this.getRowTop(currentRow) - this.bodyScroll.scrollTop;
+      targetRow = clamp(this.getRowIndexAtOffset(this.getRowTop(currentRow) +
+        (direction > 0 ? 1 : -1) * this.getScrollableContentHeight()), 0, this.view.length - 1);
+      this.moveVertical(targetRow, this.selection.col);
+      this.bodyScroll.scrollTop = Math.max(0, this.getRowTop(this.selection.row) - relativeTop);
+      this.render(true, true);
+      return;
+    }
     direction = direction > 0 ? 1 : -1;
     rowHeight = Math.max(1, toNumber(this.options.rowHeight, DEFAULT_OPTIONS.rowHeight));
     visibleRows = Math.max(1, Math.floor(this.getScrollableContentHeight() / rowHeight));
@@ -2115,8 +2126,10 @@ export function installFabGridSelection(FabGrid, context) {
     if (selected !== true || !this.bodyScroll || typeof this.getScrollableContentHeight !== 'function') {
       return selected;
     }
-    rowHeight = Math.max(1, toNumber(this.options.rowHeight, DEFAULT_OPTIONS.rowHeight));
-    rowTop = this.selection.row * rowHeight;
+    rowHeight = this.options.autoRowHeights === true ? this.getRowHeight(this.selection.row) :
+      Math.max(1, toNumber(this.options.rowHeight, DEFAULT_OPTIONS.rowHeight));
+    rowTop = this.options.autoRowHeights === true ? this.getRowTop(this.selection.row) :
+      this.selection.row * rowHeight;
     rowBottom = rowTop + rowHeight;
     currentTop = this.bodyScroll.scrollTop;
     currentBottom = currentTop + this.getScrollableContentHeight();
@@ -2718,13 +2731,15 @@ export function installFabGridSelection(FabGrid, context) {
   };
 
   FabGrid.prototype._scrollVisibleIntoView = function(row, col, options) {
-    var rowTop = row * this.options.rowHeight;
-    var rowBottom = rowTop + this.options.rowHeight;
+    //2026.11.27 by codex, Match Megatower by using measured offsets for the initial scroll decision.
+    var rowHeight = this.options.autoRowHeights === true ? this.getRowHeight(row) : this.options.rowHeight;
+    var rowTop = this.options.autoRowHeights === true ? this.getRowTop(row) : row * this.options.rowHeight;
+    var rowBottom = rowTop + rowHeight;
     var colObj = this.visibleColumns[col];
     var contentHeight = this.getScrollableContentHeight();
     var currentTop = this.bodyScroll.scrollTop;
     var currentBottom = currentTop + contentHeight;
-    var lastFullRowTop = currentBottom - this.options.rowHeight;
+    var lastFullRowTop = currentBottom - rowHeight;
     var partialBottomHeight;
     var maxScrollTop;
     if (!colObj) {
@@ -2740,14 +2755,23 @@ export function installFabGridSelection(FabGrid, context) {
       this.bodyScroll.scrollTop = rowTop;
     } else if (rowBottom > currentBottom) {
       this.bodyScroll.scrollTop = rowBottom - contentHeight;
-    } else if (options.directionY > 0 && contentHeight > this.options.rowHeight) {
+    } else if (options.directionY > 0 && contentHeight > rowHeight) {
       partialBottomHeight = currentBottom - rowBottom;
-      if (partialBottomHeight > 0 && partialBottomHeight < this.options.rowHeight) {
+      if (partialBottomHeight > 0 && partialBottomHeight < rowHeight) {
         this.bodyScroll.scrollTop = Math.max(0, rowBottom - contentHeight);
       }
     }
     adjustColumnScrollIntoView(this, col);
     this.render(options._skipLayout === true, options._scrollOnly === true);
+    //2026.11.27 by codex, Account for preceding rows that grow when the requested row is first measured.
+    if (this.options.autoRowHeights === true) {
+      rowTop = this.getRowTop(row);
+      if (rowTop < this.bodyScroll.scrollTop ||
+          rowTop + this.getRowHeight(row) > this.bodyScroll.scrollTop + this.getScrollableContentHeight()) {
+        this.bodyScroll.scrollTop = rowTop;
+        this.render(true, true);
+      }
+    }
     return true;
   };
 

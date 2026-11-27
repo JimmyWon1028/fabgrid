@@ -1,5 +1,6 @@
 var GRID_EVENTS = [
   'selectionChanged',
+  'selectedRowChanged',
   'beginningEdit',
   'cellEditEnding',
   'cellEditEnded',
@@ -27,6 +28,7 @@ var OPTION_PROPS = [
   'alternatingRowStep',
   'highlightActiveRow',
   'selectionMode',
+  'selectRowOnCellClick',
   'frozenColumns',
   'frozenRightColumns',
   'filterMode',
@@ -262,6 +264,7 @@ export function createFabGridVue(Vue, fabui) {
       alternatingRowStep: { type: [Boolean, Number], default: undefined },
       highlightActiveRow: { type: Boolean, default: undefined },
       selectionMode: { type: String, default: undefined },
+      selectRowOnCellClick: { type: Boolean, default: undefined },
       frozenColumns: { type: Number, default: undefined },
       frozenRightColumns: { type: Number, default: undefined },
       isReadOnly: { type: Boolean, default: undefined },
@@ -335,6 +338,11 @@ export function createFabGridVue(Vue, fabui) {
       selectionMode: function(value) {
         if (!this.control || value === undefined) return;
         this.control.selectionMode = value;
+      },
+      //2026.11.27 by codex, Forward row-click selection changes through the core runtime property.
+      selectRowOnCellClick: function(value) {
+        if (!this.control || value === undefined) return;
+        this.control.selectRowOnCellClick = value;
       },
       frozenColumns: function(value) {
         if (!this.control || value === undefined) return;

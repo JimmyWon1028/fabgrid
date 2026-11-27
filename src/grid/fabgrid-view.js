@@ -92,6 +92,151 @@ export function installFabGridView(FabGrid, context) {
     'box-sizing': true
   };
 
+  //2026.11.27 by codex, Integrate opt-in viewport row measurement and retain fixed-height defaults.
+  function rowAt(offsets, position) {
+    var low = 0;
+    var high = offsets.length - 1;
+    while (low < high) {
+      var middle = Math.floor((low + high + 1) / 2);
+      if (offsets[middle] <= position) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  }
+
+  FabGrid.prototype.prepareAutoRowHeights = function() {
+    if (this.options.autoRowHeights !== true) return null;
+    var previous = this._autoRowHeightState;
+    var columns = this.visibleColumns || [];
+    var font = this.root ? window.getComputedStyle(this.root).font : '';
+    var signature = font + '|' + columns.map(function(column) {
+      return column._index + ':' + column._width + ':' + column.wordWrap;
+    }).join('|');
+    var base = Number(this.options.rowHeight) || 31;
+    if (previous && previous.view === this.view && previous.signature === signature && previous.base === base) return previous;
+    var cache = previous && previous.signature === signature && previous.source === this.source
+      ? previous.cache : new Map();
+    var state = {
+      view: this.view, source: this.source, signature: signature, base: base,
+      cache: cache, heights: [], offsets: [0],
+      measurements: previous ? previous.measurements : 0
+    };
+    for (var index = 0; index < this.view.length; index++) {
+      var cells = cache.get(this.view[index]);
+      var height = base;
+      for (var col = 0; cells && col < columns.length; col++) {
+        var measured = cells[columns[col]._index];
+        if (measured) height = Math.max(height, measured.height);
+      }
+      state.heights.push(height);
+      state.offsets.push(state.offsets[index] + height);
+    }
+    this._autoRowHeightState = state;
+    return state;
+  };
+
+  FabGrid.prototype.getAutoRowHeightState = function() {
+    var state = this._autoRowHeightState;
+    return state && state.view === this.view ? state : this.prepareAutoRowHeights();
+  };
+
+  FabGrid.prototype.getRowTop = function(index) {
+    if (this.options.autoRowHeights !== true) return index * this.options.rowHeight;
+    var state = this.getAutoRowHeightState();
+    return state.offsets[Math.max(0, Math.min(index, this.view.length))];
+  };
+
+  FabGrid.prototype.getRowHeight = function(index) {
+    if (this.options.autoRowHeights !== true) return this.options.rowHeight;
+    return this.getAutoRowHeightState().heights[index] || this.options.rowHeight;
+  };
+
+  FabGrid.prototype.getRowsHeight = function() {
+    return this.getRowTop(this.view.length);
+  };
+
+  FabGrid.prototype.getRowIndexAtOffset = function(position) {
+    if (this.options.autoRowHeights !== true) return Math.floor(position / this.options.rowHeight);
+    return position < 0 ? -1 : rowAt(this.getAutoRowHeightState().offsets, position);
+  };
+
+  FabGrid.prototype.getAutoRowRange = function(viewport) {
+    var overscan = Math.max(0, Number(this.options.overscanRows) || 0);
+    var extra = this.scrollState ? this.scrollState.extraRows || 0 : 0;
+    var before = overscan + (this.scrollState && this.scrollState.directionY < 0 ? extra : 0);
+    var after = overscan + (this.scrollState && this.scrollState.directionY > 0 ? extra : 0);
+    return {
+      start: Math.max(0, this.getRowIndexAtOffset(viewport.scrollTop) - before),
+      end: Math.min(this.view.length, this.getRowIndexAtOffset(viewport.scrollTop + viewport.contentHeight) + 1 + after)
+    };
+  };
+
+  FabGrid.prototype.measureAutoRowHeights = function(beforeRender) {
+    var state = this.getAutoRowHeightState();
+    if (!state || !this.view.length || !this.root.getBoundingClientRect().width) return false;
+    var first = Math.max(0, this.getRowIndexAtOffset(this.bodyScroll.scrollTop));
+    var last = Math.min(this.view.length, this.getRowIndexAtOffset(this.bodyScroll.scrollTop + this.getScrollableContentHeight()) + 1);
+    var pending = [];
+    var columns = this.visibleColumns;
+    var box = document.createElement('div');
+    box.className = 'fg-auto-row-measure';
+    box.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;contain:layout style;';
+    for (var index = first; index < last; index++) {
+      var item = this.view[index];
+      if (this.isRowGroup(item)) continue;
+      var cells = state.cache.get(item);
+      if (!cells) { cells = Object.create(null); state.cache.set(item, cells); }
+      for (var col = 0; col < columns.length; col++) {
+        var column = columns[col];
+        var value = this.getPanelCellData(this.cells, index, column._index, false);
+        var key = value && typeof value === 'object' ? JSON.stringify(value) : value;
+        if (cells[column._index] && cells[column._index].value === key) continue;
+        var existing = beforeRender ? null : this.root.querySelector('.fg-cell[data-row="' + index + '"][data-col="' + col + '"]');
+        var clone = existing ? existing.cloneNode(true) : this.createBodyCell(index, col, 'scroll', null);
+        if (!clone) continue;
+        clone.removeAttribute('data-row');
+        clone.removeAttribute('data-col');
+        clone.style.position = 'relative';
+        clone.style.left = '0';
+        clone.style.top = '0';
+        clone.style.height = 'auto';
+        clone.style.minHeight = '0';
+        clone.style.maxHeight = 'none';
+        clone.style.display = 'block';
+        clone.style.overflow = 'visible';
+        clone.querySelectorAll('.fg-cell-maker').forEach(function(maker) {
+          maker.style.height = 'auto';
+          maker.style.whiteSpace = 'inherit';
+        });
+        box.appendChild(clone);
+        pending.push({cell: clone, cells: cells, column: column._index, value: key});
+      }
+    }
+    if (!pending.length) return false;
+    this.root.appendChild(box);
+    //2026.11.27 by codex, Batch DOM writes before layout reads and rebuild offsets once per measurement batch.
+    try {
+      pending.forEach(function(entry) {
+        entry.cells[entry.column] = {value: entry.value, height: Math.ceil(entry.cell.getBoundingClientRect().height)};
+      });
+      state.measurements += pending.length;
+    } finally { box.remove(); }
+    var changed = false;
+    for (var row = first; row < last; row++) {
+      var measuredCells = state.cache.get(this.view[row]);
+      var rowHeight = state.base;
+      for (var c = 0; measuredCells && c < columns.length; c++) {
+        var measuredCell = measuredCells[columns[c]._index];
+        if (measuredCell) rowHeight = Math.max(rowHeight, measuredCell.height);
+      }
+      if (rowHeight !== state.heights[row]) { state.heights[row] = rowHeight; changed = true; }
+    }
+    if (changed) {
+      for (var next = first; next < this.view.length; next++) state.offsets[next + 1] = state.offsets[next] + state.heights[next];
+    }
+    return changed;
+  };
+
   //2026.10.22 by codex, accept finite positive decimal star weights only.
   function getStarColumnWeight(width) {
     var match = typeof width === 'string' && /^\s*((?:\d+(?:\.\d*)?|\.\d+)?)\*\s*$/.exec(width);
@@ -122,7 +267,8 @@ export function installFabGridView(FabGrid, context) {
     gutters = grid.getNativeScrollbarGutters();
     customGutter = grid.root ?
       Math.max(0, parseFloat(window.getComputedStyle(grid.root).getPropertyValue('--fg-scrollbar-size')) || 0) : 0;
-    contentHeight = (grid.view || []).length * grid.options.rowHeight + grid.getFooterHeight();
+    contentHeight = (grid.options.autoRowHeights === true ? grid.getRowsHeight() :
+      (grid.view || []).length * grid.options.rowHeight) + grid.getFooterHeight();
     for (i = 0; i < 3; i += 1) {
       horizontal = minimumContentWidth > width - (vertical ? Math.max(gutters.width, customGutter) : 0);
       vertical = contentHeight > height - (horizontal ? Math.max(gutters.height, customGutter) : 0);
@@ -666,7 +812,7 @@ export function installFabGridView(FabGrid, context) {
       return;
     }
     metrics = metrics || this.getViewportMetrics();
-    totalHeight = totalHeight == null ? this.view.length * this.options.rowHeight : totalHeight;
+    totalHeight = totalHeight == null ? (this.options.autoRowHeights === true ? this.getRowsHeight() : this.view.length * this.options.rowHeight) : totalHeight;
     scrollbarGutterSize = this.getScrollbarGutterSize();
     if (bodyPaneBottom == null) {
       footerHeight = this.getFooterHeight();
@@ -751,7 +897,7 @@ export function installFabGridView(FabGrid, context) {
 
   FabGrid.prototype.getVerticalScrollbarDragInfo = function() {
     var metrics = this.getViewportMetrics();
-    var totalHeight = this.view.length * this.options.rowHeight;
+    var totalHeight = (this.options.autoRowHeights === true ? this.getRowsHeight() : this.view.length * this.options.rowHeight);
     var contentHeight = Math.max(0, metrics.contentHeight);
     var maxScrollTop = Math.max(0, totalHeight - contentHeight);
     var trackRect;
@@ -999,12 +1145,27 @@ export function installFabGridView(FabGrid, context) {
     var visibleRowEnd;
     var viewportWidth;
     var nextColumnRange;
+    var state;
+    var row;
+    if (this.options.autoRowHeights === true && this.bodyScroll && this.view.length) {
+      metrics = this.getViewportMetrics();
+      visibleRowStart = Math.max(0, this.getRowIndexAtOffset(metrics.scrollTop));
+      visibleRowEnd = Math.min(this.view.length,
+        this.getRowIndexAtOffset(metrics.scrollTop + metrics.contentHeight) + 1);
+      state = this.getAutoRowHeightState();
+      for (row = visibleRowStart; row < visibleRowEnd; row += 1) {
+        if (!this.isRowGroup(this.view[row]) && !state.cache.has(this.view[row])) return true;
+      }
+    }
     if (this.options.syncScrollRender === false || !this.bodyScroll || !this.view.length) {
       return false;
     }
     metrics = this.getViewportMetrics();
-    visibleRowStart = Math.floor(metrics.scrollTop / this.options.rowHeight);
-    visibleRowEnd = Math.min(this.view.length, Math.ceil((metrics.scrollTop + metrics.contentHeight) / this.options.rowHeight));
+    visibleRowStart = this.options.autoRowHeights === true ?
+      this.getRowIndexAtOffset(metrics.scrollTop) : Math.floor(metrics.scrollTop / this.options.rowHeight);
+    visibleRowEnd = Math.min(this.view.length, this.options.autoRowHeights === true ?
+      this.getRowIndexAtOffset(metrics.scrollTop + metrics.contentHeight) + 1 :
+      Math.ceil((metrics.scrollTop + metrics.contentHeight) / this.options.rowHeight));
     if (
       visibleRowStart < this.rowRange.start ||
       visibleRowEnd > this.rowRange.end
@@ -1079,6 +1240,10 @@ export function installFabGridView(FabGrid, context) {
       }
       this._layoutReadyForRender = false;
     }
+    if (this.options.autoRowHeights === true) {
+      this.prepareAutoRowHeights();
+      this.measureAutoRowHeights(true);
+    }
     this.captureActiveHeaderSearchFocus();
     this.resetFixedPaneScrollOffset();
     this.syncHeaderLayout();
@@ -1104,7 +1269,7 @@ export function installFabGridView(FabGrid, context) {
 
     this.rowRange = rowRange;
     this.columnRange = colRange;
-    totalHeight = this.view.length * this.options.rowHeight;
+    totalHeight = (this.options.autoRowHeights === true ? this.getRowsHeight() : this.view.length * this.options.rowHeight);
     footerOffsetBottom = footerHeight > 0 && totalHeight < metrics.contentHeight ?
       Math.max(0, metrics.height - scrollbarGutterSize - totalHeight - footerHeight) :
       scrollbarGutterSize;
@@ -1233,6 +1398,16 @@ export function installFabGridView(FabGrid, context) {
       totalRows: this.view.length
     });
     this.restoreHeaderSearchFocus();
+    if (this.options.autoRowHeights === true && !this.disposed && !this.isUpdating &&
+        !this._autoRowHeightRerender && this.measureAutoRowHeights()) {
+      this._autoRowHeightRerender = true;
+      try {
+        return this.render(true, true);
+      } finally {
+        this._autoRowHeightRerender = false;
+        this.scheduleRender(true);
+      }
+    }
     return true;
   };
 
@@ -1263,6 +1438,9 @@ export function installFabGridView(FabGrid, context) {
   };
 
   FabGrid.prototype.getRowRange = function(metrics) {
+    if (this.options.autoRowHeights === true) {
+      return this.getAutoRowRange(metrics);
+    }
     var rowHeight = normalizePositiveNumber(this.options.rowHeight, DEFAULT_OPTIONS.rowHeight);
     var overscanRows = Math.max(0, toNumber(this.options.overscanRows, 8));
     var extraRows = this.scrollState ? Math.max(0, toNumber(this.scrollState.extraRows, 0)) : 0;
@@ -1302,7 +1480,7 @@ export function installFabGridView(FabGrid, context) {
 
   FabGrid.prototype.getVerticalScrollbarGutterSize = function() {
     var nativeGutter = Math.max(0, this.bodyScroll.offsetWidth - this.bodyScroll.clientWidth);
-    var totalHeight = this.view.length * this.options.rowHeight + this.getFooterHeight();
+    var totalHeight = (this.options.autoRowHeights === true ? this.getRowsHeight() : this.view.length * this.options.rowHeight) + this.getFooterHeight();
     var hasVerticalOverflow = totalHeight > this.bodyScroll.clientHeight;
     var measuredGutter = hasVerticalOverflow ? this.getNativeScrollbarGutters().width : 0;
     var customGutter = hasVerticalOverflow ?
@@ -2128,9 +2306,10 @@ export function installFabGridView(FabGrid, context) {
   };
 
   FabGrid.prototype.updateFixedRowCellPosition = function(cell, rowIndex) {
-    var top = rowIndex * this.options.rowHeight - this.bodyScroll.scrollTop;
+    var top = (this.options.autoRowHeights === true ? this.getRowTop(rowIndex) :
+      rowIndex * this.options.rowHeight) - this.bodyScroll.scrollTop;
     cell.style.top = top + 'px';
-    cell.style.height = this.getVisibleRowHeight(top) + 'px';
+    cell.style.height = this.getVisibleRowHeight(top, rowIndex) + 'px';
   };
 
   FabGrid.prototype.updateReusedRowHeaderCell = function(cell, rowIndex) {
@@ -2256,8 +2435,9 @@ export function installFabGridView(FabGrid, context) {
     var cell = document.createElement('div');
     var checkbox = document.createElement('input');
     var groupSelectionState = this.isRowGroup(row) ? this.getRowGroupSelectionState(row) : null;
-    var top = rowIndex * this.options.rowHeight - this.bodyScroll.scrollTop;
-    var height = this.getVisibleRowHeight(top);
+    var top = (this.options.autoRowHeights === true ? this.getRowTop(rowIndex) :
+      rowIndex * this.options.rowHeight) - this.bodyScroll.scrollTop;
+    var height = this.getVisibleRowHeight(top, rowIndex);
     if (height <= 0) {
       return null;
     }
@@ -2294,8 +2474,9 @@ export function installFabGridView(FabGrid, context) {
   FabGrid.prototype.createRowHeaderCell = function(rowIndex) {
     var row = this.view[rowIndex];
     var cell = document.createElement('div');
-    var top = rowIndex * this.options.rowHeight - this.bodyScroll.scrollTop;
-    var height = this.getVisibleRowHeight(top);
+    var top = (this.options.autoRowHeights === true ? this.getRowTop(rowIndex) :
+      rowIndex * this.options.rowHeight) - this.bodyScroll.scrollTop;
+    var height = this.getVisibleRowHeight(top, rowIndex);
     if (height <= 0) {
       return null;
     }
@@ -2611,11 +2792,13 @@ export function installFabGridView(FabGrid, context) {
     var isFirstPane;
     var isLastPane;
     var isSelected;
-    var viewportTop = descriptor.row * this.options.rowHeight - this.bodyScroll.scrollTop;
+    var rowTop = this.options.autoRowHeights === true ? this.getRowTop(descriptor.row) :
+      descriptor.row * this.options.rowHeight;
+    var viewportTop = rowTop - this.bodyScroll.scrollTop;
     cell.style.top = descriptor.pane === 'scroll' ?
-      descriptor.row * this.options.rowHeight + 'px' :
+      rowTop + 'px' :
       viewportTop + 'px';
-    cell.style.height = this.getVisibleRowHeight(viewportTop) + 'px';
+    cell.style.height = this.getVisibleRowHeight(viewportTop, descriptor.row) + 'px';
     if (descriptor.group) {
       isSelected = this.shouldHighlightRow(descriptor.row);
       isFirstPane = descriptor.pane === 'left' ||
@@ -2758,9 +2941,10 @@ export function installFabGridView(FabGrid, context) {
     var summaryInfos;
     var summary;
     var fixedLeftWidth = this.getFixedLeftWidth();
-    var top = rowIndex * this.options.rowHeight;
+    var top = this.options.autoRowHeights === true ? this.getRowTop(rowIndex) :
+      rowIndex * this.options.rowHeight;
     var viewportTop = top - this.bodyScroll.scrollTop;
-    var height = this.getVisibleRowHeight(viewportTop);
+    var height = this.getVisibleRowHeight(viewportTop, rowIndex);
     var paneStart = 0;
     var paneEnd = this.visibleColumns.length;
     var paneLeft = fixedLeftWidth;
@@ -2901,9 +3085,11 @@ export function installFabGridView(FabGrid, context) {
     var cell = document.createElement('div');
     var isFrozen = pane === true || pane === 'left' || pane === 'right';
     var left = this.getFixedLeftWidth() + column._left;
-    var top = isFrozen ? rowIndex * this.options.rowHeight - this.bodyScroll.scrollTop : rowIndex * this.options.rowHeight;
-    var viewportTop = rowIndex * this.options.rowHeight - this.bodyScroll.scrollTop;
-    var height = this.getVisibleRowHeight(viewportTop);
+    var rowTop = this.options.autoRowHeights === true ? this.getRowTop(rowIndex) :
+      rowIndex * this.options.rowHeight;
+    var top = isFrozen ? rowTop - this.bodyScroll.scrollTop : rowTop;
+    var viewportTop = rowTop - this.bodyScroll.scrollTop;
+    var height = this.getVisibleRowHeight(viewportTop, rowIndex);
 
     if (height <= 0) {
       return null;
@@ -2970,10 +3156,17 @@ export function installFabGridView(FabGrid, context) {
     this.applyRowDraggable(cell, rowIndex);
     this.renderCellContent(cell, row, column, value, rowIndex, colIndex);
     this.decorateTreeCell(cell, row, column, rowIndex);
+    if (this.options.autoRowHeights === true) {
+      cell.style.whiteSpace = cell.style.whiteSpace || (column.wordWrap === false ? 'pre' : 'pre-wrap');
+    }
     return cell;
   };
 
-  FabGrid.prototype.getVisibleRowHeight = function(viewportTop) {
+  FabGrid.prototype.getVisibleRowHeight = function(viewportTop, rowIndex) {
+    if (this.options.autoRowHeights === true) {
+      return this.getRowHeight(typeof rowIndex === 'number' ? rowIndex :
+        this.getRowIndexAtOffset(viewportTop + this.bodyScroll.scrollTop));
+    }
     return this.options.rowHeight;
   };
 
@@ -3088,7 +3281,7 @@ export function installFabGridView(FabGrid, context) {
       if (!this.isRowGroupFooter(item) && editorConfig.type === 'color' && typeof column.formatter !== 'function') {
         this.renderColorCellContent(cell, text);
       } else {
-        cell.textContent = text.replace(/\r\n?|\n/g, ' ');
+        cell.textContent = this.options.autoRowHeights === true ? text : text.replace(/\r\n?|\n/g, ' ');
       }
     }
     args = this.createFormatItemEventArgs(this.cells, cell, rowIndex, column._index, {

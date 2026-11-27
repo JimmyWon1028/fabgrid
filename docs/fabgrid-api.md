@@ -142,7 +142,8 @@ fabui.setConfig({
 | --- | --- | --- | --- |
 | `itemsSource` | `Array<object>` | `[]` | 本機資料來源。 |
 | `columns` | `Array<Column \| ColumnGroup>` | `[]` | 欄位定義；群組可用巢狀 `columns` 建立多列合併 Header。 |
-| `rowHeight` | `number` | `31` | 每列固定高度；非正數或非有限數字回復為預設值。 |
+| `rowHeight` | `number` | `31` | 每列固定高度；啟用 `autoRowHeights` 時作為最低列高。非正數或非有限數字回復為預設值。 |
+| `autoRowHeights` | `boolean` | `false` | 沿用 Megatower 的可選自動列高：只量測進入可視範圍的資料列並快取，依內容與欄寬增加列高；未量測列先使用 `rowHeight`。支援 runtime `grid.autoRowHeights = true/false`，切換時清除快取並重新整理。關閉時保留既有單行與固定列高行為。 |
 | `columnMinWidth` | `number` | `20` | Column 未指定 `width` 時的預設欄寬，也是拖曳調寬與 AutoFit 的全域下限。 |
 | `headerHeight` | `number` | `31` | 每一層欄位標題列的高度。 |
 | `overscanRows` | `number` | `8` | 垂直虛擬化預先渲染列數；正規化為非負整數。 |
@@ -391,7 +392,8 @@ const columns = [
 | `stayOnInvalid` | `boolean` | 此欄的其他同步／非同步驗證是否在通過前保留目前 editor，預設為 `false`；必填錯誤不受此值影響，`isRequired: true` 時固定不能離開。 |
 | `allowSorting` | `boolean` | 是否允許該欄排序，預設為 `true`；設為 `false` 時不觸發排序事件或遠端查詢。 |
 | `allowResizing` | `boolean` | 是否允許該欄調整寬度，預設為 `true`；設為 `false` 時不顯示 resize 操作區，並阻止拖曳、雙擊 AutoFit 與 `autoSizeColumn()`。 |
-| `multiLine` | `boolean` | 是否讓文字型 cell editor 使用可承載換行內容的 `<textarea>`，預設為 `false`。可輸入或貼入多行值，但不改變既有鍵盤操作與 cell 單行顯示。 |
+| `multiLine` | `boolean` | 是否讓文字型 cell editor 使用可承載換行內容的 `<textarea>`，預設為 `false`。可輸入或貼入多行值，但不改變既有鍵盤操作；單獨設定不會啟用自動列高。 |
+| `wordWrap` | `boolean` | 只在 `autoRowHeights: true` 時使用；未設定或為 `true` 時保留換行並依欄寬折行，`false` 使用 `pre` 保留明確換行但不依欄寬折行。保留 formatter 已指定的 cell `whiteSpace`。 |
 | `cssClass` | `string \| null` | 套用到此欄所有資料 cell 的 CSS class；可包含多個 class，不套用到 Header，預設為 `null`。 |
 | `formatter` | `(value, item, column) => string` | cell 顯示格式化函式。 |
 | `cellTemplate` | `string \| ((ctx, cell) => string \| null)` | 產生 body cell HTML；預設為 `null`。函式也可直接修改 `cell` 並回傳 `null`。 |
@@ -1142,7 +1144,7 @@ var columns = [
 - `combo`：編輯中且有內容時顯示淡灰色平面清空圖示；清空只更新待提交的值，沿用原本提交／取消流程。可編輯下拉選項；可配合 `editable: false` 停用文字輸入，或用 `limitToList` 限制為清單項目。Column `charcase` 會套用到輸入、選取後的顯示文字與提交比對，但不改變清單資料本身。
 - `color`：預設顯示 63 色加清除色彩的 8×8 精簡色盤；支援 `#RGB`、`#RGBA`、`#RRGGBB`、`#RRGGBBAA` 與標準 CSS 顏色名稱。名稱不分大小寫，可直接預覽並保留原輸入文字，例如 `red` 提交後仍為 `red`；hex 短格式仍會正規化，例如 `#f00` 成為 `#ff0000`。`palette` 可自訂色票，空字串項目代表清除色彩。
 
-雙擊 cell、按 `Enter` 或 `F2` 可開始編輯。只要 cell 正在編輯，`Enter` 都會提交並向右尋找下一個可編輯 cell；目前列找不到時，接續到下一列第一個可編輯 cell。`Shift+Enter` 則向左尋找，並可從列首回到上一列最後一個可編輯 cell。此行為不受 `editOnSelect` 影響。`editOnSelect: true` 時，`Tab`／`Shift+Tab` 也會向右／向左尋找且可跨列，上下方向鍵維持跨列連續編輯。`editOnSelect: false` 且允許編輯時，在 active cell 直接輸入可用字元會自動開始編輯並取代原內容；Tab／Shift+Tab 只提交並結束目前編輯，未由 Spinner 或已開啟 Popup 接管的方向鍵保留輸入框原生字元游標移動。`Escape` 一律取消。文字 Column 設定 `multiLine: true` 時 editor 使用 `<textarea>`，可以承載輸入或貼入的多行值，並沿用上述 Enter 導覽契約。此設定不改變 cell 的單行顯示與固定列高。FabGrid 只保留一個 active cell，active editor 必須與該 cell 相同；滑鼠單純離開 edit cell 時維持編輯不變，點擊其他 cell 時會先提交目前值再切換；程式選取其他 cell 則取消目前編輯，不提交尚未完成的值。使用鍵盤讓焦點離開 Grid 時，`text`、`number`、`time`、`date`、`combo`、`color` editor 仍會提交目前值。連續編輯移出可視區時只捲動所需列數，active editor 會保持在可視區頂部或底部邊界，不會跳到第一列。
+雙擊 cell、按 `Enter` 或 `F2` 可開始編輯。只要 cell 正在編輯，`Enter` 都會提交並向右尋找下一個可編輯 cell；目前列找不到時，接續到下一列第一個可編輯 cell。`Shift+Enter` 則向左尋找，並可從列首回到上一列最後一個可編輯 cell。此行為不受 `editOnSelect` 影響。`editOnSelect: true` 時，`Tab`／`Shift+Tab` 也會向右／向左尋找且可跨列，上下方向鍵維持跨列連續編輯。`editOnSelect: false` 且允許編輯時，在 active cell 直接輸入可用字元會自動開始編輯並取代原內容；Tab／Shift+Tab 只提交並結束目前編輯，未由 Spinner 或已開啟 Popup 接管的方向鍵保留輸入框原生字元游標移動。`Escape` 一律取消。文字 Column 設定 `multiLine: true` 時 editor 使用 `<textarea>`，可以承載輸入或貼入的多行值，並沿用上述 Enter 導覽契約。單獨設定 `multiLine` 不改變 cell 的單行顯示與固定列高；另啟用 `autoRowHeights` 才會依內容量測列高。FabGrid 只保留一個 active cell，active editor 必須與該 cell 相同；滑鼠單純離開 edit cell 時維持編輯不變，點擊其他 cell 時會先提交目前值再切換；程式選取其他 cell 則取消目前編輯，不提交尚未完成的值。使用鍵盤讓焦點離開 Grid 時，`text`、`number`、`time`、`date`、`combo`、`color` editor 仍會提交目前值。連續編輯移出可視區時只捲動所需列數，active editor 會保持在可視區頂部或底部邊界，不會跳到第一列。
 
 FabGrid 與 `fabui.EditBox` 共用 editor definitions 與主要 options。Icon descriptor 統一為 `{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }`；舊欄位名稱只保留相容。`keepFocus: false` 允許 `onClick` 將焦點同步交給外部 popup，不會提交或重新聚焦目前的 Grid editor；callback 結束後，後續失焦仍維持原本的提交與驗證行為。`iconCls` 可使用外部普通 CSS class 定義 `background` 或 `background-image`，不需要加上 `:root` 或 `!important`。
 

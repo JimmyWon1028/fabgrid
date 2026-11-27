@@ -21,7 +21,7 @@ import {
 import { Clipboard } from './core/clipboard.js?v=20260724-clipboard-v1';
 import { getConfig, setConfig } from './core/config.js?v=20260723-global-config-v1';
 import { createLocaleManager } from './core/locale.js?v=20260927-priority-audit-fixes-v1';
-import { createFabGridFactory } from './grid/fabgrid.js?v=20261127-combo-clear-v1';
+import { createFabGridFactory } from './grid/fabgrid.js?v=20261127-auto-row-heights-v1';
 import { createExcelNamespace } from './grid/fabgrid-export.js?v=20260922-excel-optional-decimals-v1';
 import { CellType } from './grid/fabgrid-types.js?v=20260716-row-types-v1';
 import { createLayoutFactory } from './layout/layout.js?v=20260728-locale-packs-v1';
@@ -43,7 +43,7 @@ import {
   PivotShowTotals
 } from './pivot/pivot-engine.js?v=20260805-grid-pivot-audit-fixes-v1';
 import { createPivotChartFactory } from './pivot/pivot-chart.js?v=20260725-remove-mono-variants-v1';
-import { createPivotGridFactory } from './pivot/pivot-grid.js?v=20260804-persist-field-width-v3';
+import { createPivotGridFactory } from './pivot/pivot-grid.js?v=20261127-auto-row-heights-v1';
 import { createPivotPanelFactory } from './pivot/pivot-panel.js?v=20260805-grid-pivot-audit-fixes-v1';
 import { createPivotSlicerFactory } from './pivot/pivot-slicer.js?v=20260724-native-controls-v1';
 import { createPivotWorkspaceFactory } from './pivot/pivot-workspace.js?v=20260725-remove-mono-variants-v1';

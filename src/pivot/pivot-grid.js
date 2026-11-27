@@ -925,7 +925,9 @@ export function createPivotGridFactory(FabGrid, PivotEngine, CellType) {
           cell.style.visibility = 'hidden';
         } else {
           cell.classList.add('fg-pivot-row-merged-cell');
-          cell.style.height = ((renderEnd - renderStart + 1) * this.options.rowHeight) + 'px';
+          cell.style.height = (this.options.autoRowHeights === true ?
+            this.getRowTop(renderEnd + 1) - this.getRowTop(renderStart) :
+            (renderEnd - renderStart + 1) * this.options.rowHeight) + 'px';
           cell.style.zIndex = '2';
           cell.setAttribute('aria-rowspan', group.end - group.start + 1);
           label = document.createElement('span');

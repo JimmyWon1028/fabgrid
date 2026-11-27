@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabGrid automatic row heights</title>
+  <link rel="stylesheet" href="../src/fabui.css?v=20261127-auto-row-heights-v1">
+  <script src="../demo/js/theme-loader.js?v=20260731-tree-icons-v1"></script>
+  <style>
+    body { margin: 20px; font: 14px sans-serif; }
+    .grid-host { width: 760px; max-width: 100%; height: 270px; margin-bottom: 20px; }
+    #result { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="fixed" class="grid-host"></div>
+  <div id="automatic" class="grid-host"></div>
+  <div id="pivot" class="grid-host"></div>
+  <pre id="result">Running source-mode checks...</pre>
+  <script type="module">
+    import fabui from '../src/fabui.js?v=20261127-auto-row-heights-v1';
+    const report = { passed: false, checks: [] };
+    const output = document.getElementById('result');
+    const wait = () => new Promise(resolve => setTimeout(resolve, 100));
+    const check = (name, condition) => {
+      if (!condition) throw new Error(name);
+      report.checks.push(name);
+    };
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    const columns = width => [
+      { binding: 'id', header: 'ID', dataType: 'number', width: 80 },
+      { binding: 'text', header: 'Text', width },
+      { binding: 'tail', header: 'No wrapping', width: 160, wordWrap: false }
+    ];
+    const items = Array.from({ length: 1000 }, (_, index) => ({
+      id: index,
+      text: index === 1 ? 'One\nTwo\nThree\nFour\nFive' : 'Text ' + index,
+      tail: 'Tail ' + index
+    }));
+    function aligned(grid) {
+      for (let row = grid.rowRange.start; row < grid.rowRange.end; row++) {
+        const cells = [...grid.root.querySelectorAll('.fg-cell[data-row="' + row + '"],.fg-row-header-cell[data-row="' + row + '"],.fg-selection-cell[data-row="' + row + '"]')];
+        if (!cells.length) continue;
+        const reference = cells[0].getBoundingClientRect();
+        for (const cell of cells) {
+          const rect = cell.getBoundingClientRect();
+          if (!near(rect.top, reference.top) || !near(rect.height, grid.getRowHeight(row))) return false;
+        }
+      }
+      return true;
+    }
+    try {
+      const fixed = new fabui.FabGrid('#fixed', { itemsSource: items.slice(0, 10), columns: columns(200) });
+      const grid = new fabui.FabGrid('#automatic', {
+        itemsSource: items, columns: columns(200), autoRowHeights: true,
+        frozenColumns: 1, frozenRightColumns: 1, multiSelectRows: true,
+        showRowHeaders: true, allowEditing: true, showFooter: true, footerLabel: 'Footer'
+      });
+      window.autoRowHeightGrid = grid;
+      window.fixedRowHeightGrid = fixed;
+      await wait();
+      check('fixed height remains the default', fixed.autoRowHeights === false && fixed.getRowHeight(1) === 31 && fixed._autoRowHeightState === null);
+      check('fixed mode retains single-line text', !fixed.root.querySelector('.fg-cell[data-row="1"][data-col="1"]').textContent.includes('\n'));
+      check('automatic rows preserve multiline content and grow', grid.getRowHeight(1) > 31 && grid.root.querySelector('.fg-cell[data-row="1"][data-col="1"]').textContent.includes('\n'));
+      check('measured row heights align all panes', aligned(grid));
+      check('column wordWrap false preserves its explicit setting', grid.root.querySelector('.fg-cell[data-row="1"][data-col="2"]').style.whiteSpace === 'pre');
+      check('initial measurement stays within viewport rows', grid._autoRowHeightState.cache.size < 30 && grid._autoRowHeightState.measurements < 90);
+      check('scroll size uses measured total', grid.scrollSize.height > items.length * 31 && parseFloat(grid.sizeLayer.style.height) >= grid.scrollSize.height);
+      const measured = grid._autoRowHeightState.measurements;
+      grid.refresh();
+      await wait();
+      check('unchanged refresh reuses measurements', grid._autoRowHeightState.measurements === measured);
+      check('editing a tall row starts successfully', grid.startEditing(1, 1) === true);
+      check('editor follows measured cell height', near(parseFloat(grid.editor.style.height), grid.getRowHeight(1)));
+      grid.finishEditing(false);
+      grid.setCellData(1, 1, 'Short');
+      await wait();
+      check('editing can shrink a cached row', grid.getRowHeight(1) === 31 && aligned(grid));
+      grid.setCellData(0, 1, 'This text wraps into several lines when the column becomes narrower. '.repeat(4));
+      await wait();
+      const wideHeight = grid.getRowHeight(0);
+      grid.setColumns(columns(100));
+      await wait();
+      check('column resizing remeasures wrapping', grid.getRowHeight(0) > wideHeight && aligned(grid));
+      const targetTop = grid.getRowTop(600);
+      const targetHeight = grid.getRowHeight(600);
+      grid.scrollIntoView(600, 1);
+      await wait();
+      check('cached row offsets preserve minimal scroll position', near(grid.bodyScroll.scrollTop, targetTop + targetHeight - grid.getScrollableContentHeight()));
+      const active = grid.root.querySelector('.fg-cell[data-row="600"][data-col="1"]');
+      const body = grid.bodyScroll.getBoundingClientRect();
+      const rect = active && active.getBoundingClientRect();
+      check('unseen row scrolling keeps target visible', rect && rect.top >= body.top - 1 && rect.bottom <= body.bottom + 1);
+      check('scrolling retains alignment and bounded measurement', aligned(grid) && grid._autoRowHeightState.cache.size < 60);
+      grid.movePage(1);
+      await wait();
+      check('page navigation retains aligned rows', aligned(grid));
+      grid.toggleSort(0);
+      await wait();
+      check('sorting rebuilds measured offsets', aligned(grid) && grid.getRowTop(0) === 0);
+      grid.autoRowHeights = false;
+      await wait();
+      check('runtime disable restores fixed heights and clears cache', grid.getRowHeight(0) === 31 && grid._autoRowHeightState === null);
+      grid.autoRowHeights = true;
+      grid.setItemsSource([]);
+      await wait();
+      check('empty data has zero height', grid.getRowsHeight() === 0 && grid.rowRange.end === 0);
+      grid.setItemsSource([{ id: 0, text: 'A\nB\nC\nD', tail: 'Tail' }]);
+      await wait();
+      check('replacing the data source measures new rows', grid.getRowHeight(0) > 31 && aligned(grid));
+      grid.setColumnVisible(grid.getColumn('text'), false);
+      await wait();
+      check('hidden columns no longer enlarge rows', grid.getRowHeight(0) === 31);
+      grid.setColumnVisible(grid.getColumn('text'), true);
+      await wait();
+      check('restored columns remeasure their content', grid.getRowHeight(0) > 31 && aligned(grid));
+      grid.setRowGroups([{ binding: 'tail' }]);
+      await wait();
+      check('group headers keep their base height', grid.isRowGroup(grid.view[0]) && grid.getRowHeight(0) === 31 && aligned(grid));
+      const expandedHeight = grid.getRowsHeight();
+      grid.toggleRowGroup(0);
+      await wait();
+      check('group collapse rebuilds measured offsets', grid.getRowsHeight() < expandedHeight && aligned(grid));
+      grid.toggleRowGroup(0);
+      await wait();
+      check('group expansion restores cached detail height', grid.getRowsHeight() === expandedHeight && aligned(grid));
+      const height = grid.getRowHeight(0);
+      grid.dispose();
+      check('dispose releases row measurement cache', grid._autoRowHeightState === null);
+      const engine = new fabui.pivot.PivotEngine({
+        itemsSource: [{ group: 'G', product: 'A\nB\nC\nD', amount: 1 }, { group: 'G', product: 'E', amount: 2 }],
+        fields: [{ binding: 'group', header: 'Group' }, { binding: 'product', header: 'Product' }, { binding: 'amount', header: 'Amount', aggregate: 'Sum' }],
+        rowFields: ['Group', 'Product'], valueFields: ['Amount'], showRowTotals: 'None'
+      });
+      const pivot = new fabui.pivot.PivotGrid('#pivot', { itemsSource: engine, autoRowHeights: true });
+      await wait();
+      const merged = pivot.root.querySelector('.fg-pivot-row-merged-cell');
+      const group = pivot._pivotRowGroups[0][0];
+      check('Pivot merged headers span measured row heights', merged && near(parseFloat(merged.style.height), pivot.getRowTop(group.end + 1) - pivot.getRowTop(group.start)));
+      pivot.dispose();
+      engine.dispose();
+      report.passed = true;
+      report.lastMeasuredHeight = height;
+    } catch (error) {
+      report.error = error.stack || String(error);
+    }
+    output.textContent = JSON.stringify(report, null, 2);
+    window.autoRowHeightReport = report;
+  </script>
+</body>
+</html>

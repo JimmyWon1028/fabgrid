@@ -1356,19 +1356,22 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       height = cellRect.height;
     } else if (edit.col < this.frozenColumns) {
       left = this.getFixedLeftWidth() + column._left;
-      top = edit.row * this.options.rowHeight - this.bodyScroll.scrollTop;
+      top = (this.options.autoRowHeights === true ? this.getRowTop(edit.row) :
+        edit.row * this.options.rowHeight) - this.bodyScroll.scrollTop;
       width = column._width;
-      height = this.options.rowHeight;
+      height = this.options.autoRowHeights === true ? this.getRowHeight(edit.row) : this.options.rowHeight;
     } else if (edit.col >= this.scrollableColumnEnd) {
       left = this.bodyScroll.clientWidth - this.frozenRightWidth + column._left - this.frozenRightStartLeft;
-      top = edit.row * this.options.rowHeight - this.bodyScroll.scrollTop;
+      top = (this.options.autoRowHeights === true ? this.getRowTop(edit.row) :
+        edit.row * this.options.rowHeight) - this.bodyScroll.scrollTop;
       width = column._width;
-      height = this.options.rowHeight;
+      height = this.options.autoRowHeights === true ? this.getRowHeight(edit.row) : this.options.rowHeight;
     } else {
       left = this.getFixedLeftWidth() + column._left - this.bodyScroll.scrollLeft;
-      top = edit.row * this.options.rowHeight - this.bodyScroll.scrollTop;
+      top = (this.options.autoRowHeights === true ? this.getRowTop(edit.row) :
+        edit.row * this.options.rowHeight) - this.bodyScroll.scrollTop;
       width = column._width;
-      height = this.options.rowHeight;
+      height = this.options.autoRowHeights === true ? this.getRowHeight(edit.row) : this.options.rowHeight;
     }
     this.editor.style.left = left + 'px';
     this.editor.style.top = top + 'px';

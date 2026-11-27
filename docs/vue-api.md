@@ -59,6 +59,7 @@ Browser bundle 會自動執行 `Vue.use(fabuiVue)`。
 | `activeCellBorder` | `Number` | Active cell 與 cell editor 邊框寬度，單位為 px。 |
 | `alternatingRowStep` | `Boolean\|Number` | `false` 關閉交替色；正整數控制每幾列切換一次背景，預設為 `1`。 |
 | `selectionMode` | `String` | `Cell` 或 `CellRange`。`CellRange` 支援滑鼠拖曳與 Shift 延伸。 |
+| `selectRowOnCellClick` | `Boolean` | 支援初始化與執行期間更新；多選模式設為 `false` 時，點擊資料 cell 只移動 active cell，不改變列勾選。未傳入時保留 `gridOptions` 或 core 預設值 `true`；明確傳入的 prop 優先於 `gridOptions`。 |
 | `highlightActiveRow` | `Boolean` | 是否顯示 active row 背景，預設為 `true`。 |
 | `frozenColumns` | `Number` | 左側凍結欄數。 |
 | `frozenRightColumns` | `Number` | 右側凍結欄數。 |
@@ -77,6 +78,7 @@ Browser bundle 會自動執行 `Vue.use(fabuiVue)`。
 | --- | --- |
 | `initialized` | Wrapper 建立 core control 完成。 |
 | `selection-changed` | `selectionChanged` |
+| `selected-row-changed` | `selectedRowChanged`；沿用 core 參數物件，包含 `reason`、`row`、`rowIndex`、`dataItem`、`previousRowIndex` 與 `previousDataItem`，元件銷毀時解除訂閱。 |
 | `beginning-edit` | `beginningEdit` |
 | `cell-edit-ending` | `cellEditEnding` |
 | `cell-edit-ended` | `cellEditEnded` |
