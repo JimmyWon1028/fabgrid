@@ -202,7 +202,7 @@ test('Demo themes load external CSS and reload instead of switching classes', fu
   assert.ok(matched > 0);
   assert.match(themeLoaderScript, /url\.searchParams\.set\('theme', theme\)/);
   assert.match(themeLoaderScript, /global\.location\.assign\(url\.href\)/);
-  assert.match(themeLoaderScript, /theme\/fabui\.' \+ theme \+ '\.css'/);
+  assert.match(themeLoaderScript, /theme\/fabui\.' \+ theme \+ '\.min\.css'/);
   assert.match(themeLoaderScript, /themeHref\.searchParams\.set\('v', themeCssVersion\)/);
   assert.doesNotMatch(themeLoaderScript, /classList\.(?:add|remove)/);
 });
@@ -420,7 +420,7 @@ test('The Grid demos expose the same range selection and edit mode switches', fu
     /grid-data\.js\?v=20260721-initial-filter-rules-v1/,
     /grid-locales\.js\?v=20260728-edit-mode-toggle-v2/,
     /grid2-components\.js\?v=20260728-edit-mode-toggle-v2/,
-    /grid\.js\?v=20260810-column-resizing-v1/
+    /grid\.js\?v=20261214-demo-min-v1/
   ].forEach(function(pattern) {
     assert.match(devGridHtml, pattern);
     assert.match(buildGridHtml, pattern);
@@ -536,7 +536,7 @@ test('Every build-mode Demo loads dist FabUI and the shared control enhancer', f
   pages.forEach(function(name) {
     var html = readFileSync(new URL(name, demoDirectory), 'utf8');
     if (name === 'diagram.html') {
-      assert.match(html, /\.style\(\[[\s\S]*?\.\.\/dist\/fabui\.css/, name);
+      assert.match(html, /\.style\(\[[\s\S]*?\.\.\/dist\/fabui\.min\.css/, name);
       assert.match(html, /\.script\(\[[\s\S]*?\.\.\/dist\/fabui\.min\.js/, name);
       assert.match(
         html,
@@ -553,12 +553,12 @@ test('Every build-mode Demo loads dist FabUI and the shared control enhancer', f
     }
     assert.match(
       html,
-      /<link\s+rel="stylesheet"\s+href="\.\.\/dist\/fabui\.css\?v=[^"]+"\s*\/?>/,
+      /<link\s+rel="stylesheet"\s+href="\.\.\/dist\/fabui\.min\.css\?v=[^"]+"\s*\/?>/,
       name
     );
     assert.match(
       html,
-      /<script src="\.\.\/dist\/fabui(?:\.min)?\.js(?:\?[^"]*)?"><\/script>/,
+      /<script src="\.\.\/dist\/fabui\.min\.js(?:\?[^"]*)?"><\/script>/,
       name
     );
     assert.match(
@@ -568,6 +568,41 @@ test('Every build-mode Demo loads dist FabUI and the shared control enhancer', f
     );
     assert.doesNotMatch(html, /\.\.\/src\//, name);
   });
+});
+
+//2026.12.14 by codex, All published demo dependencies must survive a min-only build.
+test('Build demos use minified release assets including wrappers, themes and locales', function() {
+  var pages = readdirSync(demoDirectory).filter(function(name) {
+    return /\.html$/.test(name) && !/^(?:dev(?:-|\.)|(?:index|test2?)\.html$)/.test(name);
+  });
+  pages.forEach(function(name) {
+    var html = readFileSync(new URL(name, demoDirectory), 'utf8');
+    assert.match(html, /dist\/fabui\.min\.css/, name);
+    assert.match(html, /dist\/fabui\.min\.js/, name);
+    assert.doesNotMatch(html, /\.\.\/src\//, name);
+    var assets = html.match(/\.\.\/dist\/[\w./-]+\.(?:js|css)\b/g) || [];
+    assets.forEach(function(asset) {
+      assert.match(asset, /\.min\.(?:css|js)$/, name + ' ' + asset);
+    });
+    if (name === 'grid.html' || name === 'grid-jquery.html') {
+      assert.match(html, /dist-locales\.js/, name);
+      assert.match(html, /FABUI_DEMO_LOCALE_BASE_URL = "\.\.\/dist\/locales\/"/, name);
+    }
+    if (name === 'grid-vue2.html' || /<select id="(?:[^"]+-locale|localeSelect)"/.test(html)) {
+      assert.match(html, /fabui-locale\.zh-TW\.min\.js/, name);
+      if (name === 'diagram.html') {
+        assert.match(html, /zh-CN\.min\.js[\s\S]*zh-TW\.min\.js[\s\S]*en\.min\.js[\s\S]*mountFabUIDiagramDemo/);
+      } else {
+        assert.match(html, /dist-locales\.js/, name);
+      }
+    }
+  });
+  assert.match(devGridHtml, /FABUI_DEMO_LOCALE_BASE_URL = "\.\.\/src\/locales\/"/);
+  var localeScript = readFileSync(new URL('js/dist-locales.js', demoDirectory), 'utf8');
+  assert.match(localeScript, /'fabui-locale\.' \+ locale \+ '\.min\.js'/);
+  assert.match(gridScript, /await window\.fabuiDemoSelectLocale\(locale, DEMO_LOCALE_BASE_URL\)/);
+  assert.doesNotMatch(devGridHtml, /dist-locales\.js/);
+  assert.match(themeLoaderScript, /theme\/fabgrid\.' \+ theme \+ '\.css'/);
 });
 
 test('Every webpage stylesheet reference uses the FabUI dist filename', function() {
@@ -583,7 +618,7 @@ test('Every webpage stylesheet reference uses the FabUI dist filename', function
     });
   var vueDirectory = new URL('../demo/js/', import.meta.url);
 
-  ['grid-grid-vue2.vue', 'grid-treegrid-vue2.vue'].forEach(function(name) {
+  ['grid-vue2.vue', 'grid-grid-vue2.vue', 'grid-treegrid-vue2.vue'].forEach(function(name) {
     sources.push({
       name: 'js/' + name,
       source: readFileSync(new URL(name, vueDirectory), 'utf8')
@@ -591,6 +626,9 @@ test('Every webpage stylesheet reference uses the FabUI dist filename', function
   });
 
   sources.forEach(function(item) {
+    if (item.name.endsWith('.vue')) {
+      assert.doesNotMatch(item.source, /@import\s+["']\.\.\/(?:src|dist)\//, item.name);
+    }
     assert.doesNotMatch(
       item.source,
       /(?:src|dist)\/(?:theme\/)?fabgrid[^"'();\s]*\.css/i,
@@ -599,11 +637,11 @@ test('Every webpage stylesheet reference uses the FabUI dist filename', function
   });
 
   sources.filter(function(item) {
-    return /(?:href=|@import\s+)["']\.\.\/dist\/fabui\.css/.test(item.source);
+    return /(?:href=|@import\s+)["']\.\.\/dist\/fabui\.min\.css/.test(item.source);
   }).forEach(function(item) {
     assert.match(
       item.source,
-      /\.\.\/dist\/fabui\.css\?v=[^"'();\s]+/,
+      /\.\.\/dist\/fabui\.min\.css\?v=[^"'();\s]+/,
       item.name
     );
   });

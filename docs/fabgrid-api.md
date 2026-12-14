@@ -150,7 +150,7 @@ fabui.setConfig({
 | `fastScrollOverscanRows` | `number` | `64` | 快速捲動時額外渲染列數。 |
 | `overscanColumns` | `number` | `3` | 水平虛擬化預先渲染欄數；正規化為非負整數。 |
 | `frozenColumns` | `number` | `0` | 左側凍結欄範圍；hidden 欄位也計入指定數量，但不會產生可見的凍結 cell。 |
-| `frozenRightColumns` | `number` | `0` | 右側凍結欄範圍；hidden 欄位也計入指定數量，並避免與左側凍結範圍重疊。 |
+| `frozenRightColumns` | `number` | `0` | 右側凍結欄範圍；hidden 欄位也計入指定數量，並避免與左側凍結範圍重疊。欄位總寬不足容器時緊接前方欄位，不在中間留白；水平溢出時固定於右側。 |
 | `showRowHeaders` | `boolean \| 'numbers' \| 'none' \| 'cell'` | `true` | 顯示左側列號欄；`false`／`'none'` 隱藏，`'cell'` 只保留窄列頭 cell。 |
 | `showRowHeaderMenu` | `boolean` | `false` | 是否在 Header cell 右鍵選單顯示「列號」子選單；預設隱藏，設為 `false` 不會改變目前列號欄狀態。 |
 | `showFullscreenMenu` | `boolean` | `false` | 是否在 Header cell 右鍵選單顯示 Grid 全螢幕選項；不影響 `toggleFullscreen()` API。 |
@@ -656,6 +656,8 @@ var grid = new fabui.FabGrid('#grid', {
 | `clearExcelFilter(column)` | 依完整 `grid.columns` index 或欄位名稱清除 Excel-like filter。 |
 | `clearExcelFilters(source?)` | 清除全部 Excel-like filters。 |
 
+Search Row input 聚焦時也套用 `fabui.setConfig({ input: { focusBackgroundColor } })`，支援即時改色與 `--fui-control-focus-bg` 主題覆蓋；離焦後恢復原有背景色。未設定或清除設定時，聚焦仍使用原本的 `#BEFCFF`。
+
 Search Row input 內建 `×` 清除按鈕，只在該 input 有內容時顯示。點擊後會取消待執行的搜尋排程，立即以 `setColumnSearch(column, '')` 更新實際篩選結果並將焦點留在該欄；遠端模式只發出一次更新查詢。其他欄位條件、全域搜尋、predicate 與該欄原本選擇的運算符都保留，與手動刪空 input 的語意一致。日期／下拉／顏色的對應 popup 會關閉；原有 `column.search.icons`／`column.searchIcons` 按鈕及 callback index 維持不變。
 
 Excel-like 篩選 popup 會掛載到頁面 popup layer，以 fixed position 對齊 Header filter icon，因此可以超出 Grid 高度。它會比較 Header 上方與下方的 viewport 可用空間，自動決定開啟方向與高度；候選值超出空間時只捲動 popup 內的值清單，不會增加 Grid 高度。這項行為不需要額外 option。
@@ -1074,6 +1076,8 @@ var grid = new fabui.FabGrid('#grid', {
 | `isReadOnly` | 唯讀狀態。 |
 
 ## 8. 編輯器範例
+
+FabGrid cell editor 支援 `fabui.setConfig({ input: { focusBackgroundColor: "#BEFCFF" } })`，設定後立即更新正在編輯的 cell。空字串或 `null` 清除設定，未設定時保留原本的 `#BEFCFF`；Theme CSS 的 `--fui-control-focus-bg` 優先，驗證錯誤時仍保留原本的粉紅底色。
 
 可用 `editRange` 判斷指定 cell 是否正在編輯：
 

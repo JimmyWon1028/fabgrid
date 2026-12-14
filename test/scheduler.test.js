@@ -65,6 +65,52 @@ test('Scheduler normalizes themes and public view names', function() {
   assert.equal(normalizeSchedulerView('unknown'), 'week');
 });
 
+test('Scheduler month navigation clamps month-end dates without skipping months', function() {
+  var Scheduler = createSchedulerFactory(coreFabui);
+  var cases = [
+    [2026, 0, 31, 'next', 2026, 1, 28],
+    [2026, 2, 31, 'previous', 2026, 1, 28],
+    [2028, 0, 31, 'next', 2028, 1, 29],
+    [2026, 11, 31, 'next', 2027, 0, 31],
+    [2026, 0, 15, 'next', 2026, 1, 15]
+  ];
+  cases.forEach(function(values) {
+    var scheduler = {
+      options: { date: new Date(values[0], values[1], values[2], 10, 30), currentView: 'month' },
+      _fire: function() { return true; },
+      refresh: function() { return this; }
+    };
+    Scheduler.prototype.navigate.call(scheduler, values[3]);
+    assert.deepEqual([
+      scheduler.options.date.getFullYear(),
+      scheduler.options.date.getMonth(),
+      scheduler.options.date.getDate(),
+      scheduler.options.date.getHours(),
+      scheduler.options.date.getMinutes()
+    ], values.slice(4).concat([10, 30]));
+  });
+});
+
+test('Scheduler year navigation clamps leap day and preserves cancellation', function() {
+  var Scheduler = createSchedulerFactory(coreFabui);
+  var scheduler = {
+    options: { date: new Date(2028, 1, 29), currentView: 'year' },
+    _fire: function() { return true; },
+    refresh: function() { return this; }
+  };
+  Scheduler.prototype.navigate.call(scheduler, 'next');
+  assert.deepEqual([
+    scheduler.options.date.getFullYear(),
+    scheduler.options.date.getMonth(),
+    scheduler.options.date.getDate()
+  ], [2029, 1, 28]);
+  var previous = scheduler.options.date;
+  scheduler._fire = function() { return false; };
+  scheduler.refresh = function() { assert.fail('cancelled navigation must not refresh'); };
+  Scheduler.prototype.navigate.call(scheduler, 'previous');
+  assert.equal(scheduler.options.date, previous);
+});
+
 test('Scheduler aligns time headers with the scrollable day columns', function() {
   assert.equal(schedulerScrollbarWidth({
     offsetWidth: 100,

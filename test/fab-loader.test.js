@@ -1269,16 +1269,16 @@ test('fabloader build includes fabDom in regular and min-only outputs', function
 test('the production Diagram Demo loads every external dependency through fabLoader', function() {
   var html = fs.readFileSync('demo/diagram.html', 'utf8');
 
-  assert.match(html, /dist\/fabLoader\.js\?v=20260806-loader-v15/);
+  assert.match(html, /dist\/fabLoader\.min\.js\?v=20261214-demo-min-v1/);
   assert.doesNotMatch(html, /\.styles\(/);
   assert.doesNotMatch(html, /\.queue\(\)/);
   assert.match(
     html,
-    /\.style\(\[\s*'\.\.\/dist\/fabui\.css/
+    /\.style\(\[\s*'\.\.\/dist\/fabui\.min\.css/
   );
   assert.match(
     html,
-    /\.style\(\[[\s\S]*?'\.\.\/dist\/fabui\.diagram\.css/
+    /\.style\(\[[\s\S]*?'\.\.\/dist\/fabui\.diagram\.min\.css/
   );
   assert.match(
     html,
@@ -1361,7 +1361,7 @@ test('demo2 keeps optional Vue and React runtimes local and loads them through f
 
   assert.match(
     html,
-    /<script src="\.\.\/dist\/fabLoader\.js\?v=20260806-loader-v15"><\/script>/
+    /<script src="\.\.\/dist\/fabLoader\.min\.js\?v=20261214-demo-min-v1"><\/script>/
   );
   assert.match(
     html,

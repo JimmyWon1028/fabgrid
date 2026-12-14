@@ -103,6 +103,10 @@
       setShowRowHeaders: function (value) {
         return $host.fabgrid("setShowRowHeaders", value);
       },
+      //2026.12.14 by codex, The shared demo reads filter settings when saving a language or theme change.
+      getFilterMode: function () {
+        return $host.fabgrid("getFilterMode");
+      },
       setFilterMode: function (value) {
         return $host.fabgrid("setFilterMode", value);
       },

@@ -6,8 +6,8 @@ import { createTimeBoxFactory } from './time-editbox.js?v=20260927-priority-audi
 import { createDateBoxFactory } from './date-editbox.js?v=20260803-text-charcase-v2';
 import { createComboBoxFactory } from './combo-editbox.js?v=20261030-combogrid-v1';
 import { createEditBoxBaseFactory } from './editbox-base.js?v=20261030-combogrid-v1';
-import { createComboGridFactory } from './combogrid-editbox.js?v=20261030-combogrid-v1';
-import { createFabGridFactory } from '../grid/fabgrid.js?v=20261022-search-row-clear-v3';
+import { createComboGridFactory } from './combogrid-editbox.js?v=20261214-grid-stability-v1';
+import { createFabGridFactory } from '../grid/fabgrid.js?v=20261214-auto-center-v1';
 
 export function createEditBoxFactory(editorDefinitions, FabGrid) {
   var definitions = editorDefinitions || createEditorDefinitions();

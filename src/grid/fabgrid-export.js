@@ -1,4 +1,4 @@
-import { normalizeNumberValue } from './fabgrid-data.js?v=20260812-collection-view-init-v1';
+import { normalizeNumberValue } from './fabgrid-data.js?v=20261214-search-perf-v1';
 
 var exportContext = {};
 var excelColumnNameCache = [''];

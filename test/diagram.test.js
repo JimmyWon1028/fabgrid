@@ -1912,7 +1912,7 @@ test('Diagram demos reproduce the manufacturing process reference layout', funct
   assert.doesNotMatch(buildHtml, /centerInitialData/);
   assert.match(devHtml, /id="diagram-dock-mode"/);
   assert.match(buildHtml, /id="diagram-dock-mode"/);
-  assert.match(buildHtml, /dist\/fabLoader\.js/);
+  assert.match(buildHtml, /dist\/fabLoader\.min\.js/);
   assert.doesNotMatch(buildHtml, /\.queue\(\)/);
   assert.match(buildHtml, /fabLoader[\s\S]*?\.style\(\[/);
   assert.match(buildHtml, /\.style\(\[/);
@@ -1925,7 +1925,7 @@ test('Diagram demos reproduce the manufacturing process reference layout', funct
   assert.match(buildHtml, /id="test"/);
   assert.match(devHtml, /mountHtml\('#test', '\.\/test\.html'\)/);
   assert.match(buildHtml, /mountHtml\('#test', '\.\/test\.html'\)/);
-  assert.match(buildHtml, /dist\/fabui\.diagram\.css/);
+  assert.match(buildHtml, /dist\/fabui\.diagram\.min\.css/);
   assert.match(buildHtml, /dist\/fabui\.diagram\.min\.js/);
   assert.doesNotMatch(buildHtml, /dist\/diagram(?:\.min)?\.(?:js|css)/);
   assert.doesNotMatch(demoScript, /function centerDiagramDataOnPaper/);

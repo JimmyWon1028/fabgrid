@@ -95,7 +95,7 @@ Diagram、Gantt、Scheduler 與 HtmlEditor 不包含在 FabUI core。載入順�
 | --- | --- |
 | 效能 | 雙向 virtualization 只渲染可視範圍；垂直捲動會重用重疊範圍的 body cell DOM，以及既有 layout、Header、Footer 與 Pager，並預設由 animation frame 合併同一幀的連續捲動渲染。Quick Search 會快取重複條件並對連續縮小的條件漸進篩選；本機多欄排序預先準備每列排序值。 |
 | 資料來源 | 本機與 `remote: true` 模式的 `itemsSource` 都可接受 Array 或 `fabui.collections.CollectionView`；遠端 rows 會取代 Array 資料來源，或更新同一個 CollectionView instance，讓共用 Chart 保持同步。內建 `url` 請求可用 `credentials: 'include'`，較新的 load 或 `dispose()` 會中止尚未完成的舊 Fetch。 |
-| 表格版面 | 支援巢狀 `columns` 合併多列 Header、可用 key 存取的多列 Footer、hidden 欄位仍計入指定數量的左右凍結欄範圍、列號欄、欄寬調整、欄位顯示切換、資料 view 變更後才重算的 Footer aggregate 快取、交替列背景與全螢幕。 |
+| 表格版面 | 支援巢狀 `columns` 合併多列 Header、可用 key 存取的多列 Footer、hidden 欄位仍計入指定數量的左右凍結欄範圍、列號欄、欄寬調整、欄位顯示切換、資料 view 變更後才重算的 Footer aggregate 快取、交替列背景與全螢幕。欄位總寬不足容器時，右凍結欄緊接前方欄位，不在中間留白；水平溢出時固定於右側，Header、資料列、Footer 與 editor 保持對齊。 |
 | Column 寬度 | `width` 預設使用 Grid 的 `columnMinWidth`（預設 `20px`）；明確設定的初始 `width` 可更小，Column 不提供 `minWidth`。Column `allowResizing: false` 會隱藏該欄 resize 操作區，並阻止拖曳與 AutoFit。 |
 | 排序與篩選 | 支援單欄／Shift 多欄排序、`clearSort()`、安全的 `getSortState()`／`getFilterState()` 狀態快照、`allowMultiSorting: false`、Column `allowSorting: false`、可取消的 `sortingColumn`、含千位符號字串的數值處理、排序時保留水平捲動位置；點擊部分被遮住的 Header 時只做最小幅度調整讓整欄可見，並支援 Quick Search、Search Row、Excel-like 值篩選及 runtime Filter Rules。 |
 | 群組與 TreeGrid | 支援 1 至 3 階群組、小計、收合，以及 `childItemsPath` TreeGrid。 |
@@ -105,7 +105,7 @@ Diagram、Gantt、Scheduler 與 HtmlEditor 不包含在 FabUI core。載入順�
 | 顯示自訂 | 提供 Column `cssClass`、formatter、`formatItem`、`cellTemplate`、`FabGrid.CellMaker.makeLink()` 連結模板、Header style、Row／GroupRow 與事件 API。Body cell 內容未超長時保留正常間距，內容被截斷時只移除右側 padding。 |
 | 匯入與匯出 | 支援 JSON、CSV 與 XLSX；Excel 可指定工作表名稱、合併多個 Grid 為多工作表，並保留格式、凍結窗格、篩選、群組、Footer 與隱藏欄位。 |
 | Popup | 右鍵選單、Filter、欄位選擇器與 editor popup 支援 `Escape` 及點擊外部關閉；`filterMode: false` 時不顯示「清除篩選」，「列號」與全螢幕項目分別由 `showRowHeaderMenu`、`showFullscreenMenu` 控制且預設隱藏。 |
-| 生命週期 | `fabui.Control.getControl()` 可取得 instance；`hasFocus` 可直接判斷 Grid 是否取得焦點；`beginUpdate()`／`endUpdate()` 與 `deferUpdate()` 可合併 View 更新，唯讀 `isUpdating` 回報批次狀態；`dispose()` 會解除受管理的 DOM listener。 |
+| 生命週期 | `fabui.Control.getControl()` 在 source／build mode 使用相同的 host registry 取得 instance；`hasFocus` 可直接判斷 Grid 是否取得焦點；`beginUpdate()`／`endUpdate()` 與 `deferUpdate()` 可合併 View 更新，唯讀 `isUpdating` 回報批次狀態；`dispose()` 會解除受管理的 DOM listener。 |
 | 事件 | Constructor callback、`grid.on()` 與 Wijmo-compatible `addHandler()` 全部統一使用 `(grid, eventArgs)`；每個事件參數固定包含 `grid`、`type`、`cancel`，且 `eventArgs.grid === grid`。每次事件派送使用獨立 args object，保留的動作前事件參考不會被後續完成事件改寫。所有動作前事件都可取消，包含 `updatingLayout` 與 `excelExporting`。 |
 | 剪貼簿 | `fabui.Clipboard.copy(str)` 將文字複製到系統剪貼簿。 |
 
@@ -170,7 +170,7 @@ FabGrid cell editor、Search Row 與 `fabui.EditBox` 共用 editor definitions�
 
 | 功能 | 說明 |
 | --- | --- |
-| 自訂 icon | 使用 `icons: [{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }]`。`iconCls` 可使用外部 CSS class 定義 `background` 或 `background-image`，不需要加上 `:root` 或 `!important`。 |
+| 自訂 icon | 使用 `icons: [{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }]`。`iconCls` 可使用外部 CSS class 定義 `background` 或 `background-image`，不需要加上 `:root` 或 `!important`。內建 `.icon-*` 圖示與主題定義採普通 class 優先權，於 FabUI 與主題 CSS 之後載入同名 class 即可覆蓋圖片。 |
 | Number Spinner | `spinner: true`／`'right'` 顯示於右側，`spinner: 'left'` 顯示於左側；預設為 `false`。 |
 | Spinner 數值 | `increment` 預設為 `1`，並沿用 `min`、`max`、`precision` 與 change／cell edit 契約。 |
 | Column 遮罩 | `mask`、`autoUnmask` 與遮罩字面值行為統一定義在 Column，即使省略 `editor` 也有效；舊版 editor 層設定會在初始化時正規化到 Column。 |
@@ -209,7 +209,7 @@ FabUI core 直接提供下列 pure JavaScript 元件：
 | `EditBox` | 提供文字、數字、時間、日期、清單與顏色輸入。 |
 | `HtmlEditor` | Summernote 風格 WYSIWYG HTML 編輯器，支援原始碼、全螢幕、表格、媒體與自訂工具列。 |
 | `Tabs` | 動態頁籤、四方向、overflow、遠端內容與可選拖曳排序。 |
-| `Tree` | 階層資料、checkbox、拖放、編輯、搜尋、鍵盤與 lazy loading。 |
+| `Tree` | 階層資料、checkbox、拖放、編輯、搜尋、鍵盤與可同時載入不同分支的 lazy loading；被取代或銷毀的載入 Promise 回傳 `false`。 |
 | `PropertyGrid` | 兩欄屬性表、群組、排序、共用 EditBox editor 與變更追蹤。 |
 | `Panel`／`Accordion` | 內容容器、狀態動畫，以及單一／多重展開。 |
 | `Window`／`Layout` | 浮動視窗、Modal、拖曳縮放，以及支援收合與完全隱藏區域的五區 dock layout。 |
@@ -219,7 +219,7 @@ FabUI core 直接提供下列 pure JavaScript 元件：
 | `fabui.collections.CollectionView` | Grid 與 Chart 共用的排序、篩選資料及目前項目。 |
 | `fabui.chart.Chart`／`fabui.chart.Pie` | SVG Column、Bar、Line、Pie，可獨立使用或與 Grid／Pivot 連動，並支援 `fabui.chart.animation.ChartAnimation`。 |
 
-Gantt、Scheduler、Diagram 與 HtmlEditor 是獨立附加元件，不會併入 FabUI core。
+Gantt、Scheduler、Diagram 與 HtmlEditor 是獨立附加元件，不會併入 FabUI core。Scheduler 切換月份／年份時，月底與閏日會限制在目標月份的有效日期。
 
 Grid 與 Chart 要連動時，將同一個 CollectionView 指定給兩者即可；一般本機 FabGrid 的排序、篩選及目前選取項目會自動同步到 Chart，不需要另外監聽 Grid 事件：
 
@@ -311,7 +311,7 @@ fabLoader.script('./dist/locales/fabui-locale.zh-TW.min.js');
 | EditBox | [開發版](./demo/dev-editbox.html) | [正式版](./demo/editbox.html) |
 | 全部元件 | [開發版索引](./demo/dev.html) | [正式版索引](./demo/index.html) |
 
-Source mode 直接引用 `src/`，適合開發測試；Build mode 引用 `dist/`，用於驗證發佈輸出。`demo/dev-grid.html` 與 `demo/grid.html` 保持相同功能、控制項、預設值與互動，只保留 source／dist 載入方式及必要 locale 載入差異。
+開發版直接引用 `src/`。正式版 Demo 使用 `dist/` 的壓縮版 JS 與 CSS，包含附加元件、wrapper、語言檔及非預設主題。Diagram 和 Demo2 還會載入 `dist/fabLoader.min.js`。從空白產出目錄開始時，另執行 `npm run build:fabloader -- min` 產生 Demo2 所需的含 fabDom 版本。`demo/dev-grid.html` 與 `demo/grid.html` 保持相同功能、控制項、預設值與互動，只保留 source／dist 載入方式及必要 locale 載入差異。
 
 ### API 文件
 
@@ -336,7 +336,7 @@ Source mode 直接引用 `src/`，適合開發測試；Build mode 引用 `dist/`
 | Theme | `dist/theme/fabui.<theme>.{css,min.css}` | 包含 Default 的完整 17 組主題與必要圖片。 |
 | Locale | `dist/locales/fabui-locale.<locale>.{js,min.js}` | Core 與獨立附加元件共用的 `en`、`zh-TW`、`zh-CN` 選用語言檔。 |
 | Vue 2 wrapper | `dist/wrapper/{vue.min.js,fabgrid-vue2.min.js}` | Browser global Vue 2 runtime 與 FabGrid wrapper。 |
-| FabGrid jQuery wrapper | `dist/wrapper/fabgrid-jquery.min.js` | Browser global FabGrid jQuery adapter。 |
+| FabGrid jQuery wrapper | `dist/wrapper/fabgrid-jquery.min.js` | Browser global FabGrid jQuery adapter，包含資料列、焦點與 Tree 事件；動態更新 callback 保留核心 Event object。 |
 | FabUI jQuery wrapper | `dist/wrapper/fabui-jquery.min.js` | Browser global FabUI jQuery 相容 adapter。 |
 
 `fabui.EditBox` 已納入 core，不再產生獨立元件 bundle。實驗性的 fabLoader 不納入 `build:all`。fabDom 只保留原始碼並由 `build fabloader` 組合使用，不再產生獨立 dist。三個 wrapper 維持獨立 bundle：一般 `build` 不包含，`build:all` 會在 Locale 後依序執行各自的 build 命令。
@@ -365,6 +365,18 @@ fabui.setConfig({
 ```
 
 使用 `fabui.getConfig()` 可取得目前設定的獨立副本。
+
+可設定 EditBox input、FabGrid cell editor 與搜尋列 input 的全域焦點背景色，立即套用既有控件：
+
+```js
+fabui.setConfig({
+  input: {
+    focusBackgroundColor: '#BEFCFF'
+  }
+});
+```
+
+預設空字串保留既有外觀；傳入空字串或 `null` 可清除設定，離焦後恢復原有背景色。Theme CSS 的 `--fui-control-focus-bg` 可優先覆蓋此設定；Grid editor 未設定時保留原本的 `#BEFCFF`，驗證錯誤時仍使用原本的粉紅底色。
 
 ## 實驗性 fabLoader
 

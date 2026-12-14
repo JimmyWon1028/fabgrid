@@ -1361,7 +1361,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       width = column._width;
       height = this.options.autoRowHeights === true ? this.getRowHeight(edit.row) : this.options.rowHeight;
     } else if (edit.col >= this.scrollableColumnEnd) {
-      left = this.bodyScroll.clientWidth - this.frozenRightWidth + column._left - this.frozenRightStartLeft;
+      left = this.frozenRightPane.offsetLeft + column._left - this.frozenRightStartLeft;
       top = (this.options.autoRowHeights === true ? this.getRowTop(edit.row) :
         edit.row * this.options.rowHeight) - this.bodyScroll.scrollTop;
       width = column._width;

@@ -1,3 +1,7 @@
+:root .fui-datebox .fui-textbox-text {
+  border-radius: 0;
+}
+
 :root .fui-datebox .fui-datebox-trigger {
   background-color: var(--fui-control-trigger-bg, #e0ecff);
 }

@@ -95,7 +95,7 @@ Diagram, Gantt, Scheduler, and HtmlEditor are not included in FabUI core. Load f
 | --- | --- |
 | Performance | Two-dimensional virtualization renders only the visible range. Vertical scrolling reuses overlapping body-cell DOM together with the existing layout, Header, Footer, and Pager, while animation-frame scheduling coalesces consecutive scroll renders within the same frame by default. Quick Search caches repeated results and progressively narrows consecutive queries. Local multi-column sorting prepares each row's sort values in advance. |
 | Data sources | `itemsSource` accepts an Array or `fabui.collections.CollectionView` in both local and `remote: true` modes. Remote rows replace the Array source or update the same CollectionView instance, keeping shared Charts synchronized. Built-in `url` requests can use `credentials: 'include'`; a newer load or `dispose()` aborts an unfinished older Fetch request. |
-| Grid layout | Supports nested `columns` with merged multi-row Headers, multiple keyed Footer rows, left and right frozen column ranges that include hidden columns in their configured counts, row headers, column resizing, column visibility, cached Footer aggregates that recalculate after data view changes, alternating row backgrounds, and fullscreen mode. |
+| Grid layout | Supports nested `columns` with merged multi-row Headers, multiple keyed Footer rows, left and right frozen column ranges that include hidden columns in their configured counts, row headers, column resizing, column visibility, cached Footer aggregates that recalculate after data view changes, alternating row backgrounds, and fullscreen mode. Right frozen columns immediately follow the preceding columns when the content fits, and stay at the right edge when it overflows; Headers, body cells, Footers, and editors remain aligned. |
 | Row height | `autoRowHeights` defaults to `false`, preserving fixed `rowHeight` and single-line cells. Enabling it measures entering viewport rows and caches their heights, using `rowHeight` as the minimum. Multiline content and wrapping follow column widths; `wordWrap: false` preserves explicit line breaks without wrapping. Frozen panes, row headers, checkboxes, scrollbars, editors, page navigation, and Pivot merged row headers use measured offsets. Runtime assignment to `grid.autoRowHeights` clears the cache and refreshes. |
 | Column width | `width` accepts fixed pixels or positive decimal star weights (`'*'`, `'1*'`, `'3*'`, `'0.5*'`). Visible star columns share space left after fixed columns, row headers, selection checkboxes, and scrollbar occupancy, including across frozen panes. Container resizing preserves configured weights; read-only `renderWidth` returns resolved pixels (`0` when hidden). Stars use the global `columnMinWidth` minimum and overflow horizontally when necessary; dragging or AutoFit converts the target to fixed pixels. Unspecified widths still default to `columnMinWidth` (`20px`); explicit numeric widths may be smaller, and Column has no `minWidth` property. Column-level `allowResizing: false` blocks dragging and AutoFit while container sizing remains active. |
 | Sorting and filtering | Supports single-column sorting, Shift multi-column sorting, `clearSort()`, safe `getSortState()` and `getFilterState()` snapshots, `allowMultiSorting: false`, Column-level `allowSorting: false`, cancellable `sortingColumn`, numeric handling for string values with thousands separators, horizontal scroll preservation while sorting with minimal adjustment for a partially hidden clicked Header, Quick Search, Search Row with built-in per-column clear buttons that immediately reapply filtering while preserving other conditions, Excel-like value filters, and runtime Filter Rules including the same standard and compatibility operators in local and remote modes. |
@@ -106,7 +106,7 @@ Diagram, Gantt, Scheduler, and HtmlEditor are not included in FabUI core. Load f
 | Display customization | Provides Column `cssClass`, formatters, `formatItem`, `cellTemplate`, `FabGrid.CellMaker.makeLink()` link templates, Header styles, Row/GroupRow types, and event APIs. Narrow Headers reduce their outer padding to `2px` and let labels extend beneath the Filter icons; right-aligned labels sit as far right as the Filter icon space allows, first use available space on the left to avoid the icons and only overlap when that space runs out; Filter icons remain visible and keep the same position when enabled, while Headers without filtering reuse that space. Sort icons stay beside the label when possible and move below the Filter icon when the available width is insufficient without changing a fitting label's left padding. Row hover updates existing rendered cells directly instead of rebuilding the visible rows. Body cells keep their normal spacing when content fits and remove only the right padding when content is clipped. |
 | Import and export | Supports JSON, CSV, and XLSX. Excel exports support custom sheet names and multi-sheet workbooks from multiple Grids while preserving data-cell background and text colors from the normal formatting pipeline, frozen panes, filters, groups, Footers, and hidden columns. Exported Footer cells use a gray background with black text. Numeric Columns and numeric Footer values keep their numeric cell type and thousands-separator format; when `precision` is omitted, integer cells do not display a trailing decimal point while actual decimal values retain a decimal format. |
 | Popups | Context menus, filters, column choosers, and editor popups close with `Escape` or an outside click. Page-level filter and context-menu popups automatically rise above the Grid's containing window stacking level. With `filterMode: false`, Clear Filter is hidden. Configured `rowGroups` add an expand-all/collapse-all state item before Excel export. Row Header and fullscreen entries are independently controlled by `showRowHeaderMenu` and `showFullscreenMenu`, both hidden by default. |
-| Lifecycle | `fabui.Control.getControl()` retrieves an instance. `hasFocus` reports whether the Grid currently has focus. `beginUpdate()`/`endUpdate()` and `deferUpdate()` coalesce View updates, with read-only `isUpdating` reporting batch state. `dispose()` removes managed DOM listeners. |
+| Lifecycle | `fabui.Control.getControl()` retrieves an instance through the same host registry in source and build modes. `hasFocus` reports whether the Grid currently has focus. `beginUpdate()`/`endUpdate()` and `deferUpdate()` coalesce View updates, with read-only `isUpdating` reporting batch state. `dispose()` removes managed DOM listeners. |
 | Events | Constructor callbacks, `grid.on()`, and Wijmo-compatible `addHandler()` all use `(grid, eventArgs)`. Every event args object includes `grid`, `type`, and `cancel`, with `eventArgs.grid === grid`. Each event dispatch keeps its own args object, so a retained before-event reference is not rewritten by the matching after-event. Every before/action-start event is cancellable, including `updatingLayout` and `excelExporting`. |
 | Clipboard | `fabui.Clipboard.copy(str)` copies text to the system clipboard. |
 
@@ -178,7 +178,7 @@ FabGrid cell editors, the Search Row, and `fabui.EditBox` share editor definitio
 
 | Feature | Description |
 | --- | --- |
-| Custom icons | Use `icons: [{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }]`. `keepFocus` defaults to `true`; set it to `false` when `onClick` must synchronously hand focus to an external popup without prematurely committing or refocusing the Grid editor. `iconCls` may be an external CSS class that defines `background` or `background-image`; it does not require `:root` or `!important`. |
+| Custom icons | Use `icons: [{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }]`. `keepFocus` defaults to `true`; set it to `false` when `onClick` must synchronously hand focus to an external popup without prematurely committing or refocusing the Grid editor. `iconCls` may be an external CSS class that defines `background` or `background-image`; it does not require `:root` or `!important`. Built-in `.icon-*` images, including theme definitions, follow ordinary class priority and can be overridden by the same class in CSS loaded after FabUI and its theme. |
 | Number Spinner | `spinner: true`/`'right'` displays it on the right; `spinner: 'left'` displays it on the left. The default is `false`. |
 | Spinner values | `increment` defaults to `1` and follows `min`, `max`, `precision`, and change/cell-edit contracts. |
 | Column masks | Define `mask`, `autoUnmask`, and mask-literal behavior on the Column so they also apply when `editor` is omitted. Legacy editor-level values are normalized to the Column during initialization. |
@@ -282,7 +282,7 @@ FabUI core directly provides these pure JavaScript components:
 | `EditBox` | Provides text, number, time, date, list, color, and multi-column ComboGrid input. |
 | `HtmlEditor` | Summernote-style WYSIWYG HTML editor with source mode, fullscreen, tables, media, and custom toolbars. |
 | `Tabs` | Dynamic tabs, four directions, overflow, remote content, and optional drag sorting. |
-| `Tree` | Hierarchical data, checkboxes, drag and drop, editing, search, keyboard navigation, and lazy loading. |
+| `Tree` | Hierarchical data, checkboxes, drag and drop, editing, search, keyboard navigation, and independent concurrent lazy branch loads. Replaced or disposed loads resolve to `false`. |
 | `PropertyGrid` | Two-column property table with groups, sorting, shared EditBox editors, and change tracking. |
 | `Panel`/`Accordion` | Content containers, state animations, and single or multiple expansion. |
 | `Window`/`Layout` | Floating windows, modals, drag-resize behavior, and five-region dock layouts with collapsible and fully hideable regions. |
@@ -292,7 +292,7 @@ FabUI core directly provides these pure JavaScript components:
 | `fabui.collections.CollectionView` | Shared sorted and filtered data plus current-item state for Grid and Chart. |
 | `fabui.chart.Chart`/`fabui.chart.Pie` | SVG Column, Bar, Line, and Pie charts that work independently or synchronize with Grid/Pivot, with `fabui.chart.animation.ChartAnimation` support. |
 
-Gantt, Scheduler, Diagram, and HtmlEditor are standalone extensions and are not bundled into FabUI core.
+Gantt, Scheduler, Diagram, and HtmlEditor are standalone extensions and are not bundled into FabUI core. Scheduler month/year navigation clamps month-end and leap-day dates to the target month.
 
 To synchronize a Grid and Chart, assign the same CollectionView to both. Standard local FabGrid sorting, filtering, and current-item selection then synchronize to the Chart automatically, without separate Grid event handlers:
 
@@ -389,7 +389,7 @@ FabUI locale filenames.
 | ComboGrid | [Development](./demo/dev-combogrid.html) | — |
 | All components | [Development index](./demo/dev.html) | [Production index](./demo/index.html) |
 
-Source mode loads directly from `src/` and is intended for development testing. Build mode loads from `dist/` and verifies release output. `demo/dev-grid.html` and `demo/grid.html` keep the same features, controls, defaults, and interactions; only source/dist loading and required locale loading differ.
+Source mode loads directly from `src/` and is intended for development testing. Build demos use the minified JS and CSS from `dist/`, including add-ons, wrappers, locale packs and non-default themes. Diagram and Demo2 also load `dist/fabLoader.min.js`. On a clean output directory, run `npm run build:fabloader -- min` separately to include fabDom for Demo2. `demo/dev-grid.html` and `demo/grid.html` keep the same features, controls, defaults, and interactions; only source/dist loading and required locale loading differ.
 
 ### API Documentation
 
@@ -416,7 +416,7 @@ The Vue 2 wrapper exposes `selectRowOnCellClick` as a prop with runtime updates 
 | Theme | `dist/theme/fabui.<theme>.{css,min.css}` | All 17 themes, including Default, and required assets. |
 | Locale | `dist/locales/fabui-locale.<locale>.{js,min.js}` | Optional `en`, `zh-TW`, and `zh-CN` language files shared by core and standalone components. |
 | Vue 2 wrapper | `dist/wrapper/{vue.min.js,fabgrid-vue2.min.js}` | Browser-global Vue 2 runtime and FabGrid wrapper. |
-| FabGrid jQuery wrapper | `dist/wrapper/fabgrid-jquery.min.js` | Browser-global FabGrid jQuery adapter. |
+| FabGrid jQuery wrapper | `dist/wrapper/fabgrid-jquery.min.js` | Browser-global FabGrid jQuery adapter, including row, focus, and tree events; runtime callback updates preserve core Event objects. |
 | FabUI jQuery wrapper | `dist/wrapper/fabui-jquery.min.js` | Browser-global FabUI jQuery compatibility adapter. |
 
 `fabui.EditBox` is included in core and no longer has a standalone component bundle. The experimental fabLoader is not included in `build:all`. fabDom remains source-only and is combined by `build fabloader`; it has no standalone distribution files. The three wrappers remain independent bundles: regular `build` excludes them, while `build:all` runs their individual build commands after Locale.
@@ -445,6 +445,18 @@ fabui.setConfig({
 ```
 
 Use `fabui.getConfig()` to retrieve an independent copy of the current configuration.
+
+Configure EditBox inputs, FabGrid cell editors, and Search Row input focus backgrounds globally, including existing controls:
+
+```js
+fabui.setConfig({
+  input: {
+    focusBackgroundColor: '#BEFCFF'
+  }
+});
+```
+
+The default is an empty string, preserving the existing appearance. An empty string or `null` clears this setting; blur restores the original background. Theme CSS can override it with `--fui-control-focus-bg`. FabGrid editors retain their original `#BEFCFF` default and invalid-state background.
 
 ## Experimental fabLoader
 

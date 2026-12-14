@@ -116,7 +116,7 @@ var tree = new fabui.Tree('#tree', {
 | `options()` | 取得目前 options。 |
 | `setOptions(options)` | 更新 options、theme 與呈現。 |
 | `loadData(data)` | 以 Node 陣列取代全部資料。 |
-| `reload(target?)` | 重新載入根資料或指定 lazy node，回傳 Promise。 |
+| `reload(target?)` | 重新載入根資料或指定 lazy node，不同分支可同時載入；成功回傳 `true`，失敗或被取代／銷毀時回傳 `false`。 |
 | `getNode(targetElement)` | 由 Tree row 或其子 element 取得 Node。 |
 | `getData(target)` | 取得指定 Node。 |
 | `getRoot()`／`getRoots()` | 取得第一個 root 或全部 roots。 |

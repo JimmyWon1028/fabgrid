@@ -184,6 +184,5 @@ app.$mount("#app");
 </script>
 
 <style>
-@import "../dist/fabui.css?v=20260722-theme-css-split-v1";
 @import "./style/grid-grid.css";
 </style>

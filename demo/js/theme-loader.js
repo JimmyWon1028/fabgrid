@@ -45,7 +45,7 @@
     var sourceMode = /\/src\/fabui(?:\.lite)?(?:\.min)?\.css/.test(href);
     var themeHref = sourceMode ?
       new URL('theme/fabgrid.' + theme + '.css', href).href :
-      new URL('theme/fabui.' + theme + '.css', href).href;
+      new URL('theme/fabui.' + theme + '.min.css', href).href;
     themeHref = new URL(themeHref);
     themeHref.searchParams.set('v', themeCssVersion);
     return themeHref.href;
@@ -74,7 +74,7 @@
     reload(String(event.target.value || 'default').toLowerCase());
   }, true);
 
-  document.addEventListener('DOMContentLoaded', function() {
+  function syncThemeSelectors() {
     if (themeLink) document.head.appendChild(themeLink);
     Array.prototype.forEach.call(document.querySelectorAll('select'), function(select) {
       if (!isThemeSelector(select)) return;
@@ -84,7 +84,14 @@
         select.value = requestedTheme;
       }
     });
-  });
+  }
+
+  //2026.12.14 by codex, Diagram loads this script through fabLoader after the DOM may be ready.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', syncThemeSelectors);
+  } else {
+    syncThemeSelectors();
+  }
 
   global.fabuiDemoTheme = {
     current: requestedTheme,

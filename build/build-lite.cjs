@@ -109,10 +109,11 @@ function minifyJs(source) {
 }
 
 function minifyCss(source) {
+  //2026.12.02 by codex, Preserve descendant pseudo selector spacing like the full bundle.
   return source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\s+/g, ' ')
-    .replace(/\s*([{}:;,>])\s*/g, '$1')
+    .replace(/\s*([{};,>])\s*/g, '$1')
     .replace(/;}/g, '}')
     .trim();
 }

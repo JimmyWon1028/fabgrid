@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabGrid Right Frozen Layout</title>
+  <link rel="stylesheet" href="../src/fabui.css">
+  <style>
+    body { margin: 16px; }
+    #grid { height: 260px; }
+  </style>
+</head>
+<body>
+  <div id="grid"></div>
+  <pre id="result">Running browser checks...</pre>
+  <script type="module">
+    import fabui from '../src/fabui.js';
+
+    //2026.12.02 by codex, Verify contiguous frozen columns through overflow and container resizing.
+    var output = document.getElementById('result');
+    var host = document.getElementById('grid');
+    var result = { passed: false, checks: [] };
+    var grid;
+    //2026.12.14 by codex, Allow ResizeObserver and the scheduled Grid render to finish before sampling.
+    async function settle() {
+      var deadline = performance.now() + 2000;
+      var idleFrames = 0;
+      while (idleFrames < 2) {
+        await new Promise(function(resolve) { requestAnimationFrame(resolve); });
+        if (performance.now() > deadline) {
+          throw new Error('Grid layout did not settle at ' + host.style.width);
+        }
+        idleFrames = grid.raf ? 0 : idleFrames + 1;
+      }
+    }
+    function check(name, condition) {
+      if (!condition) { throw new Error(name); }
+      result.checks.push(name);
+    }
+    function near(a, b) { return Math.abs(a - b) <= 1; }
+    function rect(element) { return element.getBoundingClientRect(); }
+    function checkPanes(label) {
+      var right = rect(grid.frozenRightPane);
+      check(label + ' Header aligns with body', near(rect(grid.headerFrozenRight).left, right.left));
+      check(label + ' Footer aligns with body', near(rect(grid.footerFrozenRight).left, right.left));
+      var normal = grid.root.querySelector('.fg-cell[data-row="0"][data-col="' + (grid.scrollableColumnEnd - 1) + '"]');
+      check(label + ' no gap before right frozen columns', normal && near(rect(normal).right, right.left));
+      var rightCell = grid.frozenRightLayer.querySelector('.fg-cell');
+      var cellRect = rect(rightCell);
+      var hit = grid.hitTest(cellRect.left + cellRect.width / 2, cellRect.top + cellRect.height / 2);
+      check(label + ' hitTest resolves right frozen column', hit.col === grid.columns.indexOf(grid.visibleColumns[grid.scrollableColumnEnd]));
+    }
+    try {
+      for (var frozenLeft of [0, 1]) {
+        for (var rightCount of [1, 2]) {
+          for (var manyRows of [false, true]) {
+            host.style.width = '1000px';
+            grid = new fabui.FabGrid(host, {
+              columns: Array.from({ length: 6 }, function(value, index) {
+                return { binding: 'c' + index, width: 120, visible: index !== 2 };
+              }),
+              itemsSource: Array.from({ length: manyRows ? 60 : 3 }, function(value, row) {
+                return { c0: row, c1: 'Text', c2: 'Hidden', c3: 'Middle', c4: 'Right', c5: 'Last' };
+              }),
+              frozenColumns: frozenLeft,
+              frozenRightColumns: rightCount,
+              showRowHeaders: true,
+              multiSelectRows: true,
+              showFooter: true,
+              allowEditing: true,
+              filterMode: ['search']
+            });
+            for (var width of [1000, 560, 1000]) {
+              host.style.width = width + 'px';
+              await settle();
+              var label = [frozenLeft, rightCount, manyRows, width].join('/');
+              var paneLeft = rect(grid.frozenRightPane).left;
+              grid.bodyScroll.scrollLeft = grid.bodyScroll.scrollWidth;
+              await settle();
+              checkPanes(label);
+              check(label + ' frozen pane does not scroll horizontally', near(rect(grid.frozenRightPane).left, paneLeft));
+              if (width === 1000) {
+                check(label + ' no unnecessary horizontal overflow', grid.bodyScroll.scrollWidth <= grid.bodyScroll.clientWidth + 1);
+              } else {
+                var body = rect(grid.bodyScroll);
+                check(label + ' overflowing columns freeze at right edge', near(rect(grid.frozenRightPane).right, body.right - grid.getVerticalScrollbarGutterSize()));
+              }
+              var rightColumn = grid.visibleColumns[grid.scrollableColumnEnd];
+              check(label + ' right frozen editor opens', grid.startEditing(0, grid.columns.indexOf(rightColumn)) === true);
+              var cell = grid.frozenRightLayer.querySelector('.fg-cell[data-row="0"]');
+              check(label + ' editor aligns with cell', near(rect(grid.editor).left, rect(cell).left));
+              grid.finishEditing(false);
+            }
+            grid.setColumnVisible(grid.getColumn('c1'), false);
+            await settle();
+            checkPanes('hidden column/' + frozenLeft + '/' + rightCount + '/' + manyRows);
+            grid.setFrozenRightColumns(0);
+            await settle();
+            check('disabling right freeze restores scroll viewport', grid.frozenRightPane.style.display === 'none' && parseFloat(grid.headerScroll.style.right) === grid.getVerticalScrollbarGutterSize());
+            grid.dispose();
+          }
+        }
+      }
+      result.passed = true;
+    } catch (error) {
+      result.error = error.stack || String(error);
+    } finally {
+      if (grid && !grid.disposed) { grid.dispose(); }
+    }
+    output.textContent = JSON.stringify(result, null, 2);
+    output.dataset.complete = 'true';
+  </script>
+</body>
+</html>

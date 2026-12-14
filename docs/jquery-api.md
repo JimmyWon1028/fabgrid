@@ -105,9 +105,9 @@ $("#grid").fabgrid({
 
 handler 呼叫 `event.preventDefault()`、回傳 `false`，或將 `args.cancel` 設為 `true`，都會把取消狀態傳回 core event。
 
-Wrapper 同時支援 FabGrid 的 Wijmo-compatible event object 與 native emitter event，包括 `filterchanged.fabgrid`、`viewportchanged.fabgrid`、`searchcleared.fabgrid`、`columnvisibilitychanged.fabgrid`、`rowselectionchanged.fabgrid`、`excelexporting.fabgrid`、`excelexported.fabgrid` 與 `excelexportfailed.fabgrid`。
+Wrapper 同時支援 FabGrid 的 Wijmo-compatible event object 與 native emitter event，包括 `selectedrowchanged.fabgrid`、`rowdropfailed.fabgrid`、`gotfocus.fabgrid`、`lostfocus.fabgrid`、`treecontextmenuaction.fabgrid`、`filterchanged.fabgrid`、`viewportchanged.fabgrid`、`searchcleared.fabgrid`、`columnvisibilitychanged.fabgrid`、`rowselectionchanged.fabgrid`、`excelexporting.fabgrid`、`excelexported.fabgrid` 與 `excelexportfailed.fabgrid`。
 
-對既有 instance 再次傳入 event callback 會取代原 callback；傳入 `null` 可移除 options callback，不影響使用者透過 `.on()` 綁定的 handler：
+對既有 instance 再次傳入 event callback，或使用 `fabgrid("option", eventName, callback)`，會取代原 callback 並保留核心 Event object；傳入 `null` 可移除 options callback，不影響使用者透過 `.on()` 綁定的 handler：
 
 ```js
 $("#grid").fabgrid({

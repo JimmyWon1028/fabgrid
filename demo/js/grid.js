@@ -177,6 +177,7 @@
     populateThemeOptions();
 
     demoSettings = loadDemoSettings();
+    if (window.fabuiDemoTheme) demoSettings.theme = window.fabuiDemoTheme.current;
     await loadFabuiLocale(demoSettings.locale);
     applyDemoSettingsToControls(demoSettings);
     applyDemoLocale(demoSettings.locale);
@@ -512,6 +513,11 @@
     locale = normalizeLocaleSetting(locale, "en");
     if (typeof fabui.setLocale !== "function") {
       return false;
+    }
+    //2026.12.14 by codex, Only build demos install the minified locale loader.
+    if (window.fabuiDemoSelectLocale) {
+      await window.fabuiDemoSelectLocale(locale, DEMO_LOCALE_BASE_URL);
+      return true;
     }
     if (!loadedFabuiLocales[locale]) {
       await import(
@@ -1492,16 +1498,15 @@
   }
 
   function applyDemoTheme(theme) {
-    var i;
     theme = normalizeThemeSetting(theme, DEFAULT_DEMO_SETTINGS.theme);
     controls.theme.value = theme;
     if (!grid || !grid.root) {
       return;
     }
-    for (i = 0; i < DEMO_THEMES.length; i += 1) {
-      grid.root.classList.remove("fg-theme-" + DEMO_THEMES[i].value);
+    if (window.fabuiDemoTheme && theme !== window.fabuiDemoTheme.current) {
+      window.fabuiDemoTheme.reload(theme);
+      return;
     }
-    grid.root.classList.add("fg-theme-" + theme);
     syncDemoFilterHeaderTextStyle();
   }
 

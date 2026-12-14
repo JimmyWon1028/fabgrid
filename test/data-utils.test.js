@@ -26,6 +26,23 @@ test('dangerous bindings cannot access object prototypes', function() {
   assert.equal({}.polluted, undefined);
 });
 
+//2026.12.14 by codex, Exercise cached misses and valid dictionary keys across a cache reset.
+test('binding cache preserves valid and rejected paths after eviction', function() {
+  const row = { toString: { value: 7 }, hasOwnProperty: 12 };
+  for (let pass = 0; pass < 2; pass++) {
+    for (let repeat = 0; repeat < 2; repeat++) {
+      assert.equal(getByBinding(row, 'toString.value'), 7);
+      assert.equal(getByBinding(row, 'hasOwnProperty'), 12);
+      for (const path of ['__proto__', 'a.prototype', 'constructor.name', 'a..b', '.x', 'a.']) {
+        assert.equal(isSafeBinding(path), false);
+        assert.equal(getByBinding(row, path), undefined);
+        assert.equal(setByBinding(row, path, 1), false);
+      }
+    }
+    for (let i = 0; i < 1100; i++) isSafeBinding('field' + i);
+  }
+});
+
 test('dictionary accepts special group keys without prototype collisions', function() {
   var dictionary = createDictionary();
   dictionary.__proto__ = 'group';

@@ -1,5 +1,5 @@
 import { createEditorDefinitions } from './editbox/editbox-definitions.js?v=20260803-text-charcase-v2';
-import { createEditBoxFactory } from './editbox/editbox.js?v=20261030-combogrid-cell-v2';
+import { createEditBoxFactory } from './editbox/editbox.js?v=20261214-auto-center-v1';
 import { createButtonFactory } from './button/button.js?v=20260725-remove-mono-variants-v1';
 import { createAccordionFactory } from './accordion/accordion.js?v=20260728-locale-packs-v1';
 import { createCalendarFactory } from './calendar/calendar.js?v=20260728-locale-packs-v1';
@@ -13,26 +13,27 @@ import { createFormFactory } from './form/form.js?v=20260728-locale-packs-v1';
 import { CollectionView } from './collections/collection-view.js?v=20260727-collection-view-sort-v1';
 import { createChartNamespace } from './chart/chart.js?v=20260805-chart-compatible-data-v1';
 import { createDiagramFactory } from './diagram/diagram.js?v=20260728-locale-packs-v1';
+//2026.12.02 by codex, Share FabGrid's Control module identity and host registry in source mode.
 import {
   Control,
   registerControl,
   unregisterControl
-} from './core/control.js?v=20260725-remove-mono-variants-v1';
+} from './core/control.js?v=20260716-control-events-v3';
 import { Clipboard } from './core/clipboard.js?v=20260724-clipboard-v1';
-import { getConfig, setConfig } from './core/config.js?v=20260723-global-config-v1';
+import { getConfig, setConfig } from './core/config.js?v=20261202-input-focus-config-v1';
 import { createLocaleManager } from './core/locale.js?v=20260927-priority-audit-fixes-v1';
-import { createFabGridFactory } from './grid/fabgrid.js?v=20261127-auto-row-heights-v1';
-import { createExcelNamespace } from './grid/fabgrid-export.js?v=20260922-excel-optional-decimals-v1';
-import { CellType } from './grid/fabgrid-types.js?v=20260716-row-types-v1';
+import { createFabGridFactory } from './grid/fabgrid.js?v=20261214-auto-center-v1';
+import { createExcelNamespace } from './grid/fabgrid-export.js?v=20261214-search-perf-v1';
+import { CellType } from './grid/fabgrid-types.js?v=20261214-grid-panel-v1';
 import { createLayoutFactory } from './layout/layout.js?v=20260728-locale-packs-v1';
 import { createMenuFactory } from './menu/menu.js?v=20260728-locale-packs-v1';
-import { createMenuButtonFactory } from './menubutton/menubutton.js?v=20260725-remove-mono-variants-v1';
+import { createMenuButtonFactory } from './menubutton/menubutton.js?v=20261214-grid-stability-v1';
 import { createMessagerFactory } from './messager/messager.js?v=20260728-locale-packs-v1';
 import { createPanelFactory } from './panel/panel.js?v=20260728-locale-packs-v1';
 import { createPropertyGridFactory } from './propertygrid/propertygrid.js?v=20260728-locale-packs-v1';
 import { createSplitButtonFactory } from './splitbutton/splitbutton.js?v=20260725-remove-mono-variants-v1';
 import { createTabsFactory } from './tabs/tabs.js?v=20260728-locale-packs-v1';
-import { createTreeFactory } from './tree/tree.js?v=20260730-external-drop-v1';
+import { createTreeFactory } from './tree/tree.js?v=20261202-audit-fixes-v1';
 import { createTooltipFactory } from './tooltip/tooltip.js?v=20260725-remove-mono-variants-v1';
 import { createWindowFactory } from './window/window.js?v=20260728-locale-packs-v1';
 import {
@@ -44,7 +45,7 @@ import {
 } from './pivot/pivot-engine.js?v=20260805-grid-pivot-audit-fixes-v1';
 import { createPivotChartFactory } from './pivot/pivot-chart.js?v=20260725-remove-mono-variants-v1';
 import { createPivotGridFactory } from './pivot/pivot-grid.js?v=20261127-auto-row-heights-v1';
-import { createPivotPanelFactory } from './pivot/pivot-panel.js?v=20260805-grid-pivot-audit-fixes-v1';
+import { createPivotPanelFactory } from './pivot/pivot-panel.js?v=20261214-grid-stability-v1';
 import { createPivotSlicerFactory } from './pivot/pivot-slicer.js?v=20260724-native-controls-v1';
 import { createPivotWorkspaceFactory } from './pivot/pivot-workspace.js?v=20260725-remove-mono-variants-v1';
 

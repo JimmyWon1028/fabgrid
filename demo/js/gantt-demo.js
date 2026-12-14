@@ -212,6 +212,7 @@
       }
     });
 
+    if (global.fabuiDemoTheme) themeHost.value = global.fabuiDemoTheme.current;
     themeControl = new fabui.EditBox(themeHost, {
       editor: 'combo',
       label: '主題',
@@ -222,6 +223,10 @@
       panelHeight: 260,
       theme: 'inherit',
       onChange: function(value) {
+        if (global.fabuiDemoTheme && global.fabuiDemoTheme.current !== value) {
+          global.fabuiDemoTheme.reload(value);
+          return;
+        }
         applyTheme(value);
         status.textContent = '主題：' + value;
       }
@@ -236,6 +241,7 @@
       panelHeight: 'auto',
       theme: 'inherit',
       onChange: function(value) {
+        if (global.fabuiDemoSelectLocale) global.fabuiDemoSelectLocale(value);
         gantt.setLocale(value);
         status.textContent = '語系：' + value;
       }

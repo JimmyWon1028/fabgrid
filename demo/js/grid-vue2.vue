@@ -240,6 +240,7 @@ const app = new Vue({
         { value: "pepper-grinder", label: "Pepper Grinder" },
         { value: "dark-hive", label: "Dark Hive" },
         { value: "black", label: "Black" },
+        { value: "mono", label: "Mono" },
       ],
       gridOptions: {
         rowHeight: 32,
@@ -276,6 +277,7 @@ const app = new Vue({
   },
   created: function () {
     this.restoreSettings();
+    this.theme = window.fabuiDemoTheme.current;
     this.gridOptions.showRowHeaders = this.showRowHeaders;
     this.gridOptions.filterMode = this.columnFilterMode;
     this.gridOptions.multiSelectRows = this.multiSelectRows;
@@ -353,6 +355,7 @@ const app = new Vue({
       this.saveSettings();
     },
     locale: function (value) {
+      window.fabuiDemoSelectLocale(value);
       document.documentElement.lang = value;
       this.columns = createColumns(
         window.FabGridDemoData.columnCount,
@@ -642,12 +645,10 @@ const app = new Vue({
       };
     },
     applyTheme: function () {
-      var self = this;
-      if (!this.grid || !this.grid.root) return;
-      this.themes.forEach(function (item) {
-        self.grid.root.classList.remove("fg-theme-" + item.value);
-      });
-      this.grid.root.classList.add("fg-theme-" + this.theme);
+      if (this.theme !== window.fabuiDemoTheme.current) {
+        window.fabuiDemoTheme.reload(this.theme);
+        return;
+      }
       this.$nextTick(this.syncDemoFilterHeaderTextStyle);
     },
     syncDemoFilterHeaderTextStyle: function () {
@@ -1396,7 +1397,6 @@ function createWorkflowEditor(locale) {
 </script>
 
 <style>
-@import "../src/fabui.css";
 @import "./style/my.icon.css";
 @import "./style/style.css";
 </style>

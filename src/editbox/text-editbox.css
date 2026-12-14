@@ -172,7 +172,7 @@
 }
 
 :root .fui-textbox-focused .fui-textbox-text {
-  background-color: var(--fui-control-focus-bg, transparent);
+  background-color: var(--fui-control-focus-bg, var(--fui-config-input-focus-bg, transparent));
 }
 
 :root .fui-textbox-disabled,

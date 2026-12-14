@@ -11,8 +11,8 @@ import {
   normalizeRemoteData,
   normalizeRemoteCredentials,
   setByBinding
-} from './fabgrid-data.js?v=20260922-footer-aggregate-precision-v1';
-import { installFabGridExport } from './fabgrid-export.js?v=20260922-excel-optional-decimals-v1';
+} from './fabgrid-data.js?v=20261214-search-perf-v1';
+import { installFabGridExport } from './fabgrid-export.js?v=20261214-search-perf-v1';
 import { installFabGridDrag } from './fabgrid-drag.js?v=20260804-grid-event-layout-v2';
 import { installFabGridTree } from './fabgrid-tree.js?v=20260804-grid-column-rollback-v4';
 import {
@@ -28,11 +28,11 @@ import {
   isMaskValueIncludingLiterals
 } from './fabgrid-editor.js';
 import { isPromiseLike, normalizeValidationResult } from './fabgrid-editor.js';
-import { installFabGridView } from './fabgrid-view.js?v=20261127-auto-row-heights-v1';
+import { installFabGridView } from './fabgrid-view.js?v=20261214-auto-center-v1';
 import { installFabGridFilterUi } from './fabgrid-filter-ui.js?v=20261030-combogrid-cell-v2';
 import { installFabGridSelection } from './fabgrid-selection.js?v=20261127-auto-row-heights-v1';
-import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261127-auto-row-heights-v1';
-import { CellType, GroupRow, Row, createGridPanel } from './fabgrid-types.js?v=20260716-row-types-v1';
+import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261202-right-frozen-layout-v1';
+import { CellType, GroupRow, Row, createGridPanel } from './fabgrid-types.js?v=20261214-grid-panel-v1';
 import { Control, registerControl, unregisterControl } from '../core/control.js?v=20260716-control-events-v3';
 import { DatePopup } from '../editbox/date-popup.js?v=20260725-remove-mono-variants-v1';
 import { ColorPopup } from '../editbox/color-popup.js?v=20260729-color-palette-layout-v2';
@@ -459,6 +459,8 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
   function FabGrid(element, options) {
     var self = this;
     var suppliedOptions = options || {};
+    var initialLoad;
+    var initialLoadSeq;
     Control.call(this);
     this.host = typeof element === 'string' ? document.querySelector(element) : element;
     if (!this.host) {
@@ -764,8 +766,16 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     registerControl(this.host, this);
     this.syncSelectionFromCollectionView();
     if (this.options.remote === true) {
-      this.load().then(function() {
-        self.focusInitialHeaderSearchInput();
+      //2026.12.14 by codex, Only the initial request may restore focus, even if a loader starts another request.
+      initialLoadSeq = this._remoteLoadSeq;
+      initialLoad = this.load();
+      if (this._remoteLoadSeq !== initialLoadSeq) {
+        initialLoadSeq += 1;
+      }
+      initialLoad.then(function() {
+        if (!self.disposed && self._remoteLoadSeq === initialLoadSeq) {
+          self.focusInitialHeaderSearchInput();
+        }
       });
     } else {
       this.focusInitialHeaderSearchInput();
@@ -4012,6 +4022,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
   }
 
   function rowMatchesSearch(item, columns, searchText) {
+    var skipFiniteNumbers;
     var i;
     var value;
     for (i = 0; i < columns.length; i += 1) {
@@ -4019,6 +4030,15 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
         continue;
       }
       value = getByBinding(item, columns[i].binding);
+      if (isFiniteNumber(value)) {
+        //2026.12.14 by codex, Check once on the first finite number. Its text can only contain digits, signs, a dot or e.
+        if (skipFiniteNumbers === undefined) {
+          skipFiniteNumbers = typeof searchText === 'string' && /[^0-9e+.-]/.test(searchText);
+        }
+        if (skipFiniteNumbers) {
+          continue;
+        }
+      }
       if (value != null && String(value).toLowerCase().indexOf(searchText) >= 0) {
         return true;
       }

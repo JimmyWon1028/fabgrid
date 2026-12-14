@@ -122,6 +122,156 @@ test('Tree factory returns a public control class', function() {
   assert.equal(Tree.normalizeTheme('sunny'), 'sunny');
 });
 
+function createLoadingTree(loader) {
+  function Control() {}
+  var Tree = createTreeFactory(Control, function() {}, function() {});
+  var tree = Object.create(Tree.prototype);
+  tree._options = { loader: loader };
+  tree._listeners = {};
+  tree._pendingLoads = new Map();
+  tree._destroyed = false;
+  tree._roots = normalizeTreeData([{ id: 'A', state: 'closed' }, { id: 'B', state: 'closed' }]);
+  tree.render = function() { return this; };
+  tree._syncAllCheckStates = function() {};
+  return tree;
+}
+
+test('Tree loads independent lazy branches concurrently with callback and Promise loaders', async function() {
+  var callbacks = {};
+  var tree = createLoadingTree(function(params, success) {
+    if (params.id === 'A') callbacks.A = success;
+    else return new Promise(function(resolve) { callbacks.B = resolve; });
+  });
+  var nodes = tree.getRoots();
+  var loads = nodes.map(function(node) { return tree.reload(node); });
+  callbacks.A([{ id: 'A1' }]);
+  callbacks.B([{ id: 'B1' }]);
+  await Promise.resolve();
+  assert.equal(nodes[0]._loading, false);
+  assert.equal(nodes[1]._loading, false);
+  assert.deepEqual(await Promise.all(loads), [true, true]);
+  assert.deepEqual(nodes.map(function(node) { return node.children[0].id; }), ['A1', 'B1']);
+  assert.equal(tree._pendingLoads.size, 0);
+});
+
+test('Tree settles superseded branch loads and ignores their late callbacks', async function() {
+  var callbacks = [];
+  var tree = createLoadingTree(function(params, success) { callbacks.push(success); });
+  var node = tree.getRoot();
+  var settled = null;
+  var first = tree.reload(node).then(function(result) { settled = result; return result; });
+  var second = tree.reload(node);
+  await Promise.resolve();
+  assert.equal(settled, false);
+  callbacks[0]([{ id: 'old' }]);
+  assert.equal(node._loading, true);
+  assert.equal(node.children.length, 0);
+  callbacks[1]([{ id: 'new' }]);
+  assert.deepEqual(await Promise.all([first, second]), [false, true]);
+  assert.equal(node.children[0].id, 'new');
+});
+
+test('Tree root reload and local loadData settle pending loads before replacing data', async function() {
+  var callbacks = [];
+  var tree = createLoadingTree(function(params, success) { callbacks.push(success); });
+  var node = tree.getRoot();
+  var childSettled = null;
+  var rootSettled = null;
+  tree.reload(node).then(function(result) { childSettled = result; });
+  tree.reload().then(function(result) { rootSettled = result; });
+  await Promise.resolve();
+  assert.equal(childSettled, false);
+  assert.equal(node._loading, false);
+  tree.loadData([{ id: 'local' }]);
+  await Promise.resolve();
+  assert.equal(rootSettled, false);
+  callbacks.forEach(function(success) { success([{ id: 'stale' }]); });
+  assert.equal(tree.getRoot().id, 'local');
+  assert.equal(tree._pendingLoads.size, 0);
+});
+
+test('Tree parent reload cancels pending descendant loads', async function() {
+  var callbacks = [];
+  var tree = createLoadingTree(function(params, success) { callbacks.push(success); });
+  tree.loadData([{ id: 'parent', children: [{ id: 'child', state: 'closed' }] }]);
+  var parent = tree.getRoot();
+  var child = parent.children[0];
+  var settled = null;
+  tree.reload(child).then(function(result) { settled = result; });
+  var parentLoad = tree.reload(parent);
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.equal(child._loading, false);
+  callbacks[0]([{ id: 'stale' }]);
+  callbacks[1]([{ id: 'replacement' }]);
+  assert.equal(await parentLoad, true);
+  assert.equal(parent.children[0].id, 'replacement');
+});
+
+test('Tree root response settles branch loads started while the root was pending', async function() {
+  var callbacks = [];
+  var tree = createLoadingTree(function(params, success) { callbacks.push(success); });
+  var rootLoad = tree.reload();
+  var node = tree.getRoot();
+  var settled = null;
+  tree.reload(node).then(function(result) { settled = result; });
+  callbacks[0]([{ id: 'replacement' }]);
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.equal(await rootLoad, true);
+  callbacks[1]([{ id: 'stale' }]);
+  assert.equal(node._loading, false);
+  assert.equal(tree.getRoot().id, 'replacement');
+});
+
+test('Tree cancelled beforeLoad preserves an accepted pending request', async function() {
+  var success;
+  var tree = createLoadingTree(function(params, callback) { success = callback; });
+  var node = tree.getRoot();
+  var first = tree._load(node);
+  tree._options.onBeforeLoad = function() { return false; };
+  assert.equal(await tree._load(node), false);
+  success([{ id: 'accepted' }]);
+  assert.equal(node._loading, false);
+  assert.equal(await first, true);
+});
+
+test('Tree failed loads clear loading and ignore duplicate completion', async function() {
+  var success;
+  var failure;
+  var tree = createLoadingTree(function(params, resolve, reject) {
+    success = resolve;
+    failure = reject;
+  });
+  var node = tree.getRoot();
+  var load = tree.reload(node);
+  failure(new Error('failed'));
+  success([{ id: 'late' }]);
+  assert.equal(await load, false);
+  assert.equal(node._loading, false);
+  assert.equal(node.children.length, 0);
+  assert.equal(tree._pendingLoads.size, 0);
+});
+
+test('Tree destroy settles pending loads without applying late results', async function() {
+  var success;
+  var tree = createLoadingTree(function(params, callback) { success = callback; });
+  var node = tree.getRoot();
+  var settled = null;
+  tree._original = {};
+  tree.hostElement = { nodeType: 1, removeAttribute: function() {}, setAttribute: function() {} };
+  tree._clearExternalDropState = function() {};
+  tree.removeEventListener = function() {};
+  tree.reload(node).then(function(result) { settled = result; });
+  tree.destroy();
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.equal(node._loading, false);
+  success([{ id: 'late' }]);
+  assert.equal(tree._roots.length, 0);
+  assert.equal(tree._pendingLoads.size, 0);
+});
+
 test('Tree source contains delegated keyboard, lazy loading, editing and DnD paths', function() {
   var source = readFileSync(new URL('../src/tree/tree.js', import.meta.url), 'utf8');
   var css = readFileSync(new URL('../src/tree/tree.css', import.meta.url), 'utf8');

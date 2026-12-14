@@ -424,6 +424,65 @@ test('jQuery callbacks have one owner when Core binds options, including constru
   assert.equal(instance.beforeLoad.count(), 0);
 });
 
+test('jQuery forwards Grid row, focus and tree events without replacing core event objects', function() {
+  var $ = createJQueryStub();
+  var element = {};
+  var FabGrid = createFabGridFactory({});
+  var names = ['selectedRowChanged', 'rowDropFailed', 'gotFocus', 'lostFocus', 'treeContextMenuAction'];
+  var initialCalls = [];
+  var updatedCalls = [];
+  var forwarded = [];
+  var options = {};
+  function EventGrid(host, settings) {
+    this.element = host;
+    this.options = settings;
+    this.events = {};
+    this.wijmoEvents = {};
+    this.createWijmoEvents();
+    this.bindOptionEvents();
+  }
+  EventGrid.prototype = Object.create(FabGrid.prototype);
+  EventGrid.prototype.dispose = function() {};
+  createFabGridJQuery($, { FabGrid: EventGrid });
+  names.forEach(function(name) {
+    options[name] = function(event, args, grid) {
+      assert.equal(this, element);
+      assert.equal(args.grid, grid);
+      initialCalls.push(name);
+    };
+    $(element).on(name.toLowerCase() + '.fabgrid', function(event, args) {
+      forwarded.push(args);
+    });
+  });
+  $(element).fabgrid(options);
+  var instance = $(element).fabgrid('instance');
+  names.forEach(function(name) {
+    var coreEvent = instance[name];
+    var firstArgs = { marker: name };
+    instance.emit(name, firstArgs);
+    assert.equal(forwarded[forwarded.length - 1], firstArgs);
+    $(element).fabgrid('option', name, function() { updatedCalls.push(name); });
+    assert.equal(instance[name], coreEvent);
+    instance.emit(name, {});
+    var replacement = {};
+    replacement[name] = function() { updatedCalls.push(name); };
+    $(element).fabgrid('option', replacement);
+    instance.emit(name, {});
+    replacement[name] = null;
+    $(element).fabgrid('option', replacement);
+    instance.emit(name, {});
+  });
+  assert.deepEqual(initialCalls, names);
+  assert.deepEqual(updatedCalls, names.flatMap(function(name) { return [name, name]; }));
+  assert.equal(forwarded.length, names.length * 4);
+  $(element).fabgrid('destroy');
+  names.forEach(function(name) {
+    assert.equal(instance[name]._hasHandlers(), false);
+    instance.emit(name, {});
+  });
+  assert.equal(forwarded.length, names.length * 4);
+});
+
 test("jQuery wrapper destroy removes its bindings, disposes and allows reinitialization", function () {
   var $ = createJQueryStub();
   var element = {};
@@ -521,6 +580,10 @@ test("jQuery demo adapter routes initialization, methods and events through the 
   });
   adapter.refresh();
   assert.equal(adapter.getCellData(0, 0), "cell-value");
+  //2026.12.14 by codex, Saving demo language preferences must read the current filter mode through the wrapper.
+  adapter.control.getFilterMode = function () { return ["searchRow"]; };
+  assert.deepEqual(adapter.getFilterMode(), ["searchRow"]);
+  assert.equal(commands.includes("getFilterMode"), true);
   adapter.control.selectionChanged.raise(null, { row: 2, col: 3 });
   assert.deepEqual(eventArgs, { row: 2, col: 3 });
   assert.equal(adapter.control.refreshed, true);

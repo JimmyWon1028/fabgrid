@@ -306,7 +306,7 @@ export function createTreeFactory(Control, registerControl, unregisterControl) {
     this._dragPoint = null;
     this._externalDropRecords = [];
     this._destroyed = false;
-    this._loadSequence = 0;
+    this._pendingLoads = new Map();
     this._themeSource = this.hostElement.parentElement || document.body;
     this._original = {
       html: this.hostElement.innerHTML,
@@ -1046,57 +1046,82 @@ export function createTreeFactory(Control, registerControl, unregisterControl) {
     return this.find(target);
   };
 
+  //2026.12.02 by codex, Cancel only replaced branches and settle pending loads during teardown.
+  FabTree.prototype._cancelLoads = function(node) {
+    var all = arguments.length === 0;
+    this._pendingLoads.forEach(function(record, parent) {
+      var current = parent;
+      while (current && current !== node) current = current._parent;
+      if (all || current === node) record.cancel();
+    });
+  };
+
   FabTree.prototype._load = function(node) {
-    var sequence = ++this._loadSequence;
     var param = treeAssign({}, this._options.queryParams || {});
     var parent = node || null;
     var loader = this._options.loader || this._defaultLoader.bind(this);
     var completed = false;
     var result;
+    if (this._destroyed) return Promise.resolve(false);
     if (node) param.id = node.id;
     if (
       this._invoke('onBeforeLoad', parent, param) === false ||
       !this._emit('beforeload', { node: parent, param: param }, true)
     ) return Promise.resolve(false);
+    if (parent) this._cancelLoads(parent);
+    else this._cancelLoads();
     if (node) {
       node._loading = true;
       this.render();
     }
     return new Promise(function(resolve) {
+      var pending = this._pendingLoads;
+      var record = { cancel: function() { finish(false); } };
+      function finish(loaded) {
+        if (completed) return;
+        completed = true;
+        if (pending.get(parent) === record) pending.delete(parent);
+        if (parent) parent._loading = false;
+        resolve(loaded);
+      }
       function success(data) {
         var normalized;
-        if (completed || sequence !== this._loadSequence || this._destroyed) return;
-        completed = true;
-        if (typeof this._options.loadFilter === 'function') {
-          data = this._options.loadFilter.call(this, data, parent);
+        if (completed || this._destroyed || pending.get(parent) !== record) return;
+        try {
+          if (typeof this._options.loadFilter === 'function') {
+            data = this._options.loadFilter.call(this, data, parent);
+          }
+          normalized = normalizeTreeData(Array.isArray(data) ? data : []);
+        } catch (error) {
+          failure.call(this, error);
+          return;
         }
-        normalized = normalizeTreeData(Array.isArray(data) ? data : []);
         normalized.forEach(function(child) {
           child._parent = parent;
         });
+        finish(true);
         if (parent) {
+          this._cancelLoads(parent);
           parent.children = normalized;
           parent._loaded = true;
-          parent._loading = false;
           parent.state = 'open';
         } else {
+          this._cancelLoads();
           this._roots = normalized;
         }
         this._syncAllCheckStates();
         this.render();
         this._invoke('onLoadSuccess', parent, data);
         this._emit('loadsuccess', { node: parent, data: data });
-        resolve(true);
       }
       function failure(error) {
-        if (completed || sequence !== this._loadSequence || this._destroyed) return;
-        completed = true;
-        if (parent) parent._loading = false;
+        if (completed || this._destroyed || pending.get(parent) !== record) return;
+        finish(false);
         this.render();
         this._invoke('onLoadError', error, parent);
         this._emit('loaderror', { node: parent, error: error });
-        resolve(false);
       }
+      pending.set(parent, record);
       try {
         result = loader.call(this, param, success.bind(this), failure.bind(this));
         if (result && typeof result.then === 'function') {
@@ -1148,6 +1173,7 @@ export function createTreeFactory(Control, registerControl, unregisterControl) {
   };
 
   FabTree.prototype.loadData = function(data) {
+    this._cancelLoads();
     this._selectedNode = null;
     this._roots = normalizeTreeData(data);
     this._syncAllCheckStates();
@@ -1582,7 +1608,7 @@ export function createTreeFactory(Control, registerControl, unregisterControl) {
   FabTree.prototype.destroy = function() {
     if (this._destroyed) return;
     this._destroyed = true;
-    this._loadSequence += 1;
+    this._cancelLoads();
     this._clearExternalDropState();
     this.removeEventListener();
     this.hostElement.innerHTML = this._original.html;

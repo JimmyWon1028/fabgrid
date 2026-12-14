@@ -114,12 +114,12 @@ test('Gantt build is standalone and load order is explicit', function() {
   assert.doesNotMatch(buildSource, /writeFileSync\([^)]*fabui\.gantt\.esm/s);
   assert.match(buildSource, /Load fabui\.js before fabui\.gantt\.js/);
   assert.ok(
-    demo.indexOf('../dist/fabui.js') <
-    demo.indexOf('../dist/fabui.gantt.js')
+    demo.indexOf('../dist/fabui.min.js') <
+    demo.indexOf('../dist/fabui.gantt.min.js')
   );
   assert.ok(
-    demo.indexOf('../dist/fabui.css') <
-    demo.indexOf('../dist/fabui.gantt.css')
+    demo.indexOf('../dist/fabui.min.css') <
+    demo.indexOf('../dist/fabui.gantt.min.css')
   );
 });
 

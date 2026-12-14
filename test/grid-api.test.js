@@ -10,7 +10,7 @@ import {
 } from '../src/grid/fabgrid-view.js?v=20260810-column-resizing-v1';
 import { canSwitchFilterMode } from '../src/grid/fabgrid-filter-ui.js?v=20260722-filter-mode-switch-v1';
 import { Control } from '../src/core/control.js?v=20260716-control-events-v3';
-import { CellType, GroupRow, Row, createGridPanel } from '../src/grid/fabgrid-types.js?v=20260716-row-types-v1';
+import { CellType, GroupRow, Row, createGridPanel } from '../src/grid/fabgrid-types.js?v=20261214-grid-panel-v1';
 import { CollectionView } from '../src/collections/collection-view.js?v=20260727-collection-view-sort-v1';
 
 function createFakeElement(classNames, attributes, rect) {
@@ -6887,6 +6887,29 @@ test('time cell editor uses the shared definition for aliases, values, validatio
   assert.equal(grid.getEditorValue(column), '1745');
 });
 
+test('unrendered right frozen editor follows its pane instead of the viewport edge', function() {
+  var FabGrid = createFabGridFactory({});
+  var grid = Object.create(FabGrid.prototype);
+  grid.editing = { row: 0, col: 1 };
+  grid.visibleColumns = [{ _left: 0, _width: 120 }, { _left: 120, _width: 120 }];
+  grid.root = { querySelector: function() { return null; } };
+  grid.options = { rowHeight: 32 };
+  grid.bodyScroll = { clientWidth: 1000, scrollTop: 0, scrollLeft: 0 };
+  grid.frozenRightPane = { offsetLeft: 224 };
+  grid.frozenRightWidth = 120;
+  grid.frozenRightStartLeft = 120;
+  grid.scrollableColumnEnd = 1;
+  grid.editor = { style: {} };
+  grid.editorIconHost = { style: {} };
+
+  grid.positionEditor();
+  assert.equal(grid.editor.style.left, '224px');
+  assert.equal(grid.editor.style.width, '120px');
+  grid.frozenRightPane.offsetLeft = 424;
+  grid.positionEditor();
+  assert.equal(grid.editor.style.left, '424px');
+});
+
 test('editor icon host stays inside the active editor border', function() {
   var FabGrid = createFabGridFactory({});
   var grid = Object.create(FabGrid.prototype);
@@ -9913,6 +9936,42 @@ test('allow filtering false clears both column filter modes and keeps quick sear
   assert.deepEqual(applies, [{ reset: true, source: 'filterMode' }]);
 });
 
+//2026.12.14 by codex, Keep global search equivalent to lowercase substring matching for every value type.
+test('quick search preserves numeric, scientific, non-finite and mixed text matches', function() {
+  const Grid = createFabGridFactory({});
+  const grid = Object.create(Grid.prototype);
+  const columns = [{ binding: 'data.value', dataType: 'number' }];
+  const values = [
+    0, -0, -12.34, 1e21, 1e-7, Number.MAX_VALUE, Number.MIN_VALUE, NaN, Infinity, -Infinity,
+    'A123', '台北公司', '001.20', false, true, null, undefined, { toString: () => 'Sample' }
+  ];
+  const queries = ['0', '-', '.', '12.3', 'e', 'e+', 'e-', '+21', 'nan', 'infinity', 'a1', '台北', '001', 'true', 'sample', 'missing'];
+  grid.invalidateSearchCache();
+  for (const value of values) {
+    const item = { data: { value } };
+    for (const query of queries) {
+      const expected = value != null && String(value).toLowerCase().includes(query);
+      assert.equal(grid.rowMatchesCachedSearch(item, columns, query), expected, String(value) + ' / ' + query);
+    }
+  }
+});
+
+test('quick search reads each visible field in order and stops at the first match', function() {
+  const Grid = createFabGridFactory({});
+  const grid = Object.create(Grid.prototype);
+  const reads = [];
+  const item = {
+    get amount() { reads.push('amount'); return 3.5; },
+    get hidden() { throw new Error('Hidden column read'); },
+    get text() { reads.push('text'); return 'Match'; },
+    get later() { throw new Error('Field after match read'); }
+  };
+  const columns = [{ binding: 'amount' }, { binding: 'hidden', visible: false },
+    { binding: 'text' }, { binding: 'later' }];
+  assert.equal(grid.rowMatchesCachedSearch(item, columns, 'match'), true);
+  assert.deepEqual(reads, ['amount', 'text']);
+});
+
 test('quick search reuses cached results and progressively narrows prior matches', function() {
   var FabGrid = createFabGridFactory({});
   var grid = Object.create(FabGrid.prototype);
@@ -10103,4 +10162,48 @@ test('time search row compares formatted time values', function() {
 
   FabGrid.prototype.applyView.call(grid);
   assert.deepEqual(grid.view, [{ startedAt: '0930' }]);
+});
+
+//2026.12.14 by codex, Preserve live accessors, public fields and detached calls when changing panel allocation.
+test('Grid panels keep their property descriptors and resolve live data on the original grid', function() {
+  const grid = {
+    rows: ['first'], columns: ['a'], footerRows: ['total'],
+    getFooterRows() { return this.footerRows; },
+    getPanelCellData(panel, row, col, formatted) { return [panel, row, col, formatted]; },
+    setFooterCellData(...args) { return args; },
+    setFooterRowLabel(...args) { return args; }
+  };
+  for (const type of [CellType.Cell, CellType.ColumnHeader, CellType.RowHeader, CellType.TopLeft,
+    CellType.ColumnFooter, CellType.BottomLeft]) {
+    const panel = createGridPanel(grid, type);
+    const footer = type === CellType.ColumnFooter || type === CellType.BottomLeft;
+    assert.equal(Object.getPrototypeOf(panel), Object.prototype);
+    assert.equal(panel.grid, grid);
+    assert.equal(panel.cellType, type);
+    assert.deepEqual(Object.keys(panel), ['grid', 'cellType', 'getCellData', 'setCellData']);
+    for (const key of Object.keys(panel)) {
+      const property = Object.getOwnPropertyDescriptor(panel, key);
+      assert.ok(property.writable && property.configurable);
+    }
+    for (const key of ['rows', 'columns']) {
+      const property = Object.getOwnPropertyDescriptor(panel, key);
+      assert.equal(typeof property.get, 'function');
+      assert.equal(property.set, undefined);
+      assert.equal(property.enumerable, false);
+      assert.equal(property.configurable, false);
+    }
+    const { getCellData, setCellData } = panel;
+    grid.rows = [type];
+    grid.footerRows = [type + 10];
+    grid.columns = ['field' + type];
+    assert.equal(panel.rows, footer ? grid.footerRows : grid.rows);
+    assert.equal(panel.columns, grid.columns);
+    const read = getCellData(1, 2, true);
+    assert.equal(read[0], panel);
+    assert.deepEqual(read.slice(1), [1, 2, true]);
+    assert.equal(getCellData(1, 2, 1)[3], false);
+    const expected = type === CellType.ColumnFooter ? [1, 2, 'text', false] :
+      type === CellType.BottomLeft ? [1, 'text', false] : false;
+    assert.deepEqual(setCellData(1, 2, 'text', false), expected);
+  }
 });

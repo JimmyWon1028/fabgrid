@@ -93,3 +93,37 @@ test('FabUI Lite CSS excludes unrelated component styles', function() {
   assert.doesNotMatch(css, /\.fui-button(?:\s|\{|\.)/);
   assert.doesNotMatch(css, /:root \.fui-tabs\s*\{/);
 });
+
+test('full browser bundle covers every public Lite API and editor type', function() {
+  const liteContext = {};
+  const fullContext = {};
+  liteContext.window = liteContext;
+  fullContext.window = fullContext;
+  vm.createContext(liteContext);
+  vm.createContext(fullContext);
+  vm.runInContext(fs.readFileSync(path.join(distDir, 'fabui.lite.min.js'), 'utf8'), liteContext);
+  vm.runInContext(fs.readFileSync(path.join(distDir, 'fabui.min.js'), 'utf8'), fullContext);
+  const seen = new Set();
+  function compare(lite, full, name) {
+    if (lite == null || typeof lite !== 'object' && typeof lite !== 'function' || seen.has(lite)) return;
+    seen.add(lite);
+    Object.getOwnPropertyNames(lite).forEach(function(key) {
+      if (key.charAt(0) === '_' || ['name', 'length', 'caller', 'arguments'].includes(key)) return;
+      const member = name + '.' + key;
+      assert.ok(key in full, member + ' must be included in the full bundle');
+      const descriptor = Object.getOwnPropertyDescriptor(lite, key);
+      if (descriptor.get || descriptor.set) {
+        const fullDescriptor = Object.getOwnPropertyDescriptor(full, key);
+        assert.equal(typeof fullDescriptor.get, typeof descriptor.get, member + ' getter');
+        assert.equal(typeof fullDescriptor.set, typeof descriptor.set, member + ' setter');
+        return;
+      }
+      assert.equal(typeof full[key], typeof lite[key], member);
+      compare(lite[key], full[key], member);
+    });
+  }
+  compare(liteContext.fabui, fullContext.fabui, 'fabui');
+  Array.from(liteContext.fabui.EditBox.editorTypes).forEach(function(type) {
+    assert.ok(fullContext.fabui.EditBox.editorTypes.includes(type), type + ' editor');
+  });
+});

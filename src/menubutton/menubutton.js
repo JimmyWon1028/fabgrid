@@ -1,4 +1,4 @@
-import { parseMenuDataOptions } from '../menu/menu.js?v=20260718-menu-trigger-v3';
+import { parseMenuDataOptions } from '../menu/menu.js?v=20260728-locale-packs-v1';
 
 var menuButtonId = 1;
 

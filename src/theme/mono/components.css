@@ -292,149 +292,149 @@
   background-image: url('./images/loading.svg');
 }
 
-:root .icon-datebox {
+.icon-datebox {
   background-image: url('./images/datebox_arrow.svg');
 }
 
-:root .icon-refwin,
-:root .icon-window {
+.icon-refwin,
+.icon-window {
   background-image: url('./images/refwin.svg');
 }
 
-:root .icon-export {
+.icon-export {
   background-image: url('./images/export.svg');
 }
 
-:root .icon-import {
+.icon-import {
   background-image: url('./images/import.svg');
 }
 
-:root .icon-excel {
+.icon-excel {
   background-image: url('./images/excel.svg');
 }
 
-:root .icon-add {
+.icon-add {
   background-image: url('./images/edit_add.svg');
 }
 
-:root .icon-edit,
-:root .icon-pencil {
+.icon-edit,
+.icon-pencil {
   background-image: url('./images/pencil.svg');
 }
 
-:root .icon-remove {
+.icon-remove {
   background-image: url('./images/edit_remove.svg');
 }
 
-:root .icon-save {
+.icon-save {
   background-image: url('./images/filesave.svg');
 }
 
-:root .icon-cut {
+.icon-cut {
   background-image: url('./images/cut.svg');
 }
 
-:root .icon-ok {
+.icon-ok {
   background-image: url('./images/ok.svg');
 }
 
-:root .icon-cancel {
+.icon-cancel {
   background-image: url('./images/cancel.svg');
 }
 
-:root .icon-close {
+.icon-close {
   background-image: url('./images/close.svg');
 }
 
-:root .icon-clear,
+.icon-clear,
 :root .fg-filter-menu-clear .fg-filter-menu-funnel {
   background-image: url('./images/clear.svg');
 }
 
-:root .icon-check {
+.icon-check {
   background-image: url('./images/check.svg');
 }
 
-:root .icon-fullscreen {
+.icon-fullscreen {
   background-image: url('./images/fullscreen.svg');
 }
 
-:root .icon-projector-screen {
+.icon-projector-screen {
   background-image: url('./images/projector-screen.svg');
 }
 
-:root .icon-search {
+.icon-search {
   background-image: url('./images/search.svg');
 }
 
-:root .icon-print {
+.icon-print {
   background-image: url('./images/print.svg');
 }
 
-:root .icon-reload {
+.icon-reload {
   background-image: url('./images/reload.svg');
 }
 
-:root .icon-help {
+.icon-help {
   background-image: url('./images/help.svg');
 }
 
-:root .icon-back {
+.icon-back {
   background-image: url('./images/back.svg');
 }
 
-:root .icon-undo {
+.icon-undo {
   background-image: url('./images/undo.svg');
 }
 
-:root .icon-redo {
+.icon-redo {
   background-image: url('./images/redo.svg');
 }
 
-:root .icon-row-number {
+.icon-row-number {
   background-image: url('./images/row-number.svg');
 }
 
-:root .icon-filter {
+.icon-filter {
   background-image: url('./images/filter.svg');
 }
 
-:root .icon-lock {
+.icon-lock {
   background-image: url('./images/lock.svg');
 }
 
-:root .icon-man {
+.icon-man {
   background-image: url('./images/man.svg');
 }
 
-:root .icon-mini-add {
+.icon-mini-add {
   background-image: url('./images/mini_add.svg');
 }
 
-:root .icon-mini-edit {
+.icon-mini-edit {
   background-image: url('./images/mini_edit.svg');
 }
 
-:root .icon-mini-refresh {
+.icon-mini-refresh {
   background-image: url('./images/mini_refresh.svg');
 }
 
-:root .icon-more {
+.icon-more {
   background-image: url('./images/more.svg');
 }
 
-:root .icon-no {
+.icon-no {
   background-image: url('./images/no.svg');
 }
 
-:root .icon-sum {
+.icon-sum {
   background-image: url('./images/sum.svg');
 }
 
-:root .icon-tip {
+.icon-tip {
   background-image: url('./images/tip.svg');
 }
 
-:root .icon-blank {
+.icon-blank {
   background-image: url('./images/blank.svg');
 }

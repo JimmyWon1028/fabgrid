@@ -15,9 +15,11 @@ function getBindingPath(binding) {
   if (binding == null || binding === '') {
     return null;
   }
-  key = String(binding);
-  if (Object.prototype.hasOwnProperty.call(bindingPathCache, key)) {
-    return bindingPathCache[key];
+  //2026.12.14 by codex, A missing key in this null-prototype cache is undefined. Invalid paths cache null.
+  key = typeof binding === 'string' ? binding : String(binding);
+  parts = bindingPathCache[key];
+  if (parts !== undefined) {
+    return parts;
   }
   parts = key.split('.');
   for (i = 0; i < parts.length; i += 1) {

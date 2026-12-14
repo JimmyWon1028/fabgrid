@@ -179,14 +179,15 @@ test('FabGrid custom editor icons preserve external background images', function
   );
 });
 
-test('FabUI core selectors stay inside the root scope', function() {
+test('FabUI core selectors retain root scope except public icon classes', function() {
   coreCssFiles.forEach(function(file) {
     const source = readFileSync(new URL(file, root), 'utf8');
     cssRules(source).forEach(function(rule) {
       rule.selector.split(',').forEach(function(selector) {
         const value = selector.trim();
         if (/^(?:from|to|\d+(?:\.\d+)?%)$/.test(value)) return;
-        assert.match(value, /^:root\b/, file + ': ' + value);
+        if (file === 'src/fabui.icon.css' && /^\.icon-[\w-]+(?:::(?:before|after))?$/.test(value)) return;
+        assert.match(value, /^(?::root\b|:where\(:root\b)/, file + ': ' + value);
       });
     });
   });
@@ -256,7 +257,7 @@ test('All 17 FabUI themes avoid raw native control selectors', function() {
             false,
             entry[0] + ': ' + value
           );
-          assert.match(value, /^:root\b/, entry[0] + ': ' + value);
+          assert.match(value, /^(?::root\b|\.icon-[\w-]+$)/, entry[0] + ': ' + value);
         });
       });
     });
@@ -268,7 +269,7 @@ test('All 17 FabUI themes avoid raw native control selectors', function() {
   });
 });
 
-test('Built-in icons keep their images above generic native selectors', function() {
+test('Public icons use ordinary class priority while component icons retain isolation', function() {
   [
     'icon-datebox',
     'icon-refwin',
@@ -278,8 +279,9 @@ test('Built-in icons keep their images above generic native selectors', function
     'icon-expand-all',
     'icon-collapse-all'
   ].forEach(function(className) {
-    assert.match(iconCss, new RegExp(':root\\s+\\.' + className + '\\b'));
+    assert.match(iconCss, new RegExp('(?:^|\\n)\\.' + className + '\\b'));
   });
+  assert.doesNotMatch(iconCss, /:root\s+\.icon-/);
   assert.match(iconCss, /:root\s+\.fui-panel-tool-minimize/);
   assert.match(iconCss, /:root\s+\.fui-layout-button-up/);
 
@@ -288,7 +290,8 @@ test('Built-in icons keep their images above generic native selectors', function
       new URL('src/theme/' + themeName + '/components.css', root),
       'utf8'
     );
-    assert.match(source, /:root\s+\.icon-search\s*\{/);
+    assert.match(source, /(?:^|\n)\.icon-search\s*\{/);
+    assert.doesNotMatch(source, /:root\s+\.icon-/);
     assert.match(source, /:root\s+\.pagination-first\s*\{/);
   });
 });

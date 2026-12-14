@@ -61,24 +61,28 @@ Object.defineProperties(GroupRow.prototype, {
 });
 
 export function createGridPanel(grid, cellType) {
-  var panel = {
-    grid: grid,
-    cellType: cellType,
-    getCellData: function(row, col, formatted) {
-      return grid.getPanelCellData(panel, row, col, formatted === true);
+  //2026.12.14 by codex, Avoid retaining a Grid through V8's object literal allocation site and panel getters.
+  var panel = Object.create(Object.prototype, {
+    grid: { value: grid, writable: true, enumerable: true, configurable: true },
+    cellType: { value: cellType, writable: true, enumerable: true, configurable: true },
+    getCellData: {
+      writable: true, enumerable: true, configurable: true,
+      value: function getCellData(row, col, formatted) {
+        return grid.getPanelCellData(panel, row, col, formatted === true);
+      }
     },
-    setCellData: function(row, col, value, refresh) {
-      if (cellType === CellType.ColumnFooter && typeof grid.setFooterCellData === 'function') {
-        return grid.setFooterCellData(row, col, value, refresh);
+    setCellData: {
+      writable: true, enumerable: true, configurable: true,
+      value: function setCellData(row, col, value, refresh) {
+        if (cellType === CellType.ColumnFooter && typeof grid.setFooterCellData === 'function') {
+          return grid.setFooterCellData(row, col, value, refresh);
+        }
+        if (cellType === CellType.BottomLeft && typeof grid.setFooterRowLabel === 'function') {
+          return grid.setFooterRowLabel(row, value, refresh);
+        }
+        return false;
       }
-      if (cellType === CellType.BottomLeft && typeof grid.setFooterRowLabel === 'function') {
-        return grid.setFooterRowLabel(row, value, refresh);
-      }
-      return false;
-    }
-  };
-
-  Object.defineProperties(panel, {
+    },
     rows: {
       get: function() {
         if ((cellType === CellType.ColumnFooter || cellType === CellType.BottomLeft) &&

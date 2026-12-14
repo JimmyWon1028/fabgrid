@@ -1340,4 +1340,4 @@ export function createPivotPanelFactory(Control, registerControl, unregisterCont
   PivotPanel.themes = (FabGrid.themes || []).slice();
   return PivotPanel;
 }
-import { getPivotSlicerValues } from './pivot-slicer.js?v=20260717-pivot-advanced-v1';
+import { getPivotSlicerValues } from './pivot-slicer.js?v=20260724-native-controls-v1';

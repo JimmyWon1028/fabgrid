@@ -210,6 +210,18 @@ var dateBox = new fabui.EditBox('#date', {
 
 可在應用程式或 Theme CSS 設定 `--fui-control-focus-bg` 調整輸入框取得焦點時的背景色；預設為 `transparent`，不改變既有外觀。
 
+也可透過全域設定立即改變既有與後續 EditBox input 的焦點背景色：
+
+```js
+fabui.setConfig({
+  input: {
+    focusBackgroundColor: '#BEFCFF'
+  }
+});
+```
+
+`input.focusBackgroundColor` 預設為空字串，傳入空字串或 `null` 可清除設定；離焦後恢復原有背景色。`--fui-control-focus-bg` 仍優先於此全域設定。FabGrid cell editor 與搜尋列 input 也套用同一設定，未設定時保留原有背景色。
+
 ### Combo options
 
 | Option | 預設值 | 說明 |

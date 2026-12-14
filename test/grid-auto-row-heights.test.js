@@ -255,6 +255,7 @@ test('editor fallback positioning uses measured height for left, middle and righ
   grid.scrollableColumnEnd = 2;
   grid.frozenRightWidth = 100;
   grid.frozenRightStartLeft = 200;
+  grid.frozenRightPane = { offsetLeft: 260 };
   grid.bodyScroll.scrollTop = 20;
   grid.getFixedLeftWidth = function() { return 60; };
   for (let col = 0; col < 3; col++) {
@@ -280,4 +281,167 @@ test('runtime automatic-height toggles clear cached state and refresh only when 
   assert.equal(grid._autoRowHeightState, null);
   assert.equal(grid.getRowHeight(1), 31);
   assert.equal(refreshes, 2);
+});
+
+//2026.12.14 by codex, Skip layout reads only for new center cells with the built-in automatic height lookup.
+test('new automatic-height center cells use row offsets while frozen and custom heights use viewport offsets', function(t) {
+  const grid = createGrid(4);
+  seedHeights(grid, [31, 62, 31, 31]);
+  const previousDocument = globalThis.document;
+  t.after(function() {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  });
+  globalThis.document = { createElement: () => ({ style: {}, setAttribute() {} }) };
+  let reads = 0;
+  let top = 20;
+  grid.bodyScroll = { get scrollTop() { reads++; return top; } };
+  grid.getFixedLeftWidth = () => 0;
+  grid.frozenRightStartLeft = 0;
+  grid.shouldHighlightRow = () => false;
+  grid.getCellValidationError = () => null;
+  grid.applyRowDraggable = grid.renderCellContent = grid.decorateTreeCell = function() {};
+  function position(row, pane) {
+    const style = grid.createBodyCell(row, 0, pane, null).style;
+    return [style.top, style.height];
+  }
+  assert.deepEqual(position(1, 'scroll'), ['31px', '62px']);
+  assert.deepEqual(position(2, 'scroll'), ['93px', '31px']);
+  assert.equal(reads, 0);
+  assert.deepEqual(position(1, 'left'), ['11px', '62px']);
+  top = 44;
+  assert.deepEqual(position(2, 'right'), ['49px', '31px']);
+  const calls = [];
+  grid.getVisibleRowHeight = function(offset, row) {
+    calls.push([offset, row]);
+    return 45;
+  };
+  assert.deepEqual(position(2, 'scroll'), ['93px', '45px']);
+  grid.options.autoRowHeights = false;
+  assert.deepEqual(position(2, 'scroll'), ['62px', '45px']);
+  assert.deepEqual(calls, [[49, 2], [18, 2]]);
+});
+
+//2026.12.14 by codex, Reused center cells use absolute offsets while frozen panes still need the current scroll position.
+test('reused automatic-height cells avoid scroll reads only in the scrolling pane', function() {
+  const grid = createGrid(4);
+  seedHeights(grid, [31, 62, 31, 31]);
+  let reads = 0;
+  let scrollTop = 20;
+  grid.bodyScroll = { get scrollTop() { reads++; return scrollTop; } };
+  grid.shouldHighlightRow = function() { return false; };
+  grid.getCellValidationError = function() { return null; };
+  const cell = { style: {}, classList: { toggle() {}, remove() {} }, removeAttribute() {} };
+  function update(pane, row) {
+    grid.updateReusedBodyCell(cell, { row, col: 0, pane, group: false }, null);
+    return { ...cell.style };
+  }
+  assert.deepEqual(update('scroll', 1), { top: '31px', height: '62px' });
+  assert.deepEqual(update('scroll', 2), { top: '93px', height: '31px' });
+  assert.equal(reads, 0);
+  assert.deepEqual(update('left', 1), { top: '11px', height: '62px' });
+  scrollTop = 44;
+  assert.deepEqual(update('right', 1), { top: '-13px', height: '62px' });
+  assert.equal(reads, 2);
+});
+
+test('a custom visible height function still receives the viewport offset for reused center cells', function() {
+  const grid = createGrid(4);
+  seedHeights(grid, [31, 62, 31, 31]);
+  grid.bodyScroll.scrollTop = 20;
+  grid.shouldHighlightRow = function() { return false; };
+  const cell = { style: {}, classList: { toggle() {} } };
+  const descriptor = { row: 2, pane: 'scroll', group: true };
+  const calls = [];
+  grid.getVisibleRowHeight = function(top, row) {
+    calls.push([top, row]);
+    return 45;
+  };
+  grid.updateReusedBodyCell(cell, descriptor, null);
+  assert.deepEqual(cell.style, { top: '93px', height: '45px' });
+  grid.options.autoRowHeights = false;
+  grid.updateReusedBodyCell(cell, descriptor, null);
+  assert.deepEqual(cell.style, { top: '62px', height: '45px' });
+  assert.deepEqual(calls, [[73, 2], [42, 2]]);
+});
+
+//2026.12.14 by codex, Check consecutive reuse, position changes during cell creation and custom height callbacks.
+test('frozen cells share a scroll read until a new cell is created or a new layer starts', function() {
+  const grid = createGrid(5);
+  seedHeights(grid, [31, 62, 31, 31, 31]);
+  let reads = 0;
+  let top = 0;
+  grid.bodyScroll = { get scrollTop() { reads++; return top; } };
+  grid.shouldHighlightRow = () => false;
+  grid.getCellValidationError = () => null;
+  const layer = { children: [], insertBefore(cell, next) {
+    this.children.splice(this.children.indexOf(next), 0, cell);
+  } };
+  function makeCell(row) {
+    return {
+      get nextSibling() { return layer.children[layer.children.indexOf(this) + 1]; },
+      getAttribute() { return 'c:' + row + ':0'; },
+      setAttribute() {}, removeAttribute() {}, style: {}, classList: { toggle() {}, remove() {} }
+    };
+  }
+  layer.children = [0, 1, 3, 4].map(makeCell);
+  layer.firstChild = layer.children[0];
+  grid.createBodyCell = function(row) {
+    assert.equal(row, 2);
+    top = 40;
+    const cell = makeCell(row);
+    cell.style.top = '53px';
+    return cell;
+  };
+  const render = () => grid.reconcileBodyLayer(layer, { start: 0, end: 5 }, {}, 'left', null);
+  const stats = render();
+  assert.equal(stats.reused, 4);
+  assert.equal(stats.created, 1);
+  assert.equal(reads, 2);
+  assert.deepEqual(layer.children.map(c => c.style.top), ['0px', '31px', '53px', '84px', '115px']);
+  top = 45;
+  assert.equal(render().reused, 5);
+  assert.equal(reads, 3);
+  assert.deepEqual(layer.children.map(c => c.style.top), ['-45px', '-14px', '48px', '79px', '110px']);
+  const offsets = [];
+  grid.getVisibleRowHeight = function(offset, row) {
+    offsets.push(offset);
+    top += 1;
+    return this.getRowHeight(row);
+  };
+  render();
+  assert.deepEqual(offsets, [-45, -15, 46, 76, 106]);
+});
+
+test('fixed-height row headers and checkboxes use the current offset for each layer', function(t) {
+  const grid = createGrid(3, { autoRowHeights: false });
+  installMeasurementDom(t, grid);
+  document.createDocumentFragment = () => ({});
+  grid.getRowHeaderWidth = () => 40;
+  grid.getSelectionCheckboxWidth = () => 30;
+  grid.shouldHighlightRow = () => false;
+  grid._isRowHeaderCellSelected = () => false;
+  grid.isRowSelected = row => row === 1;
+  const makeLayer = () => {
+    const children = [0, 1, 2].map(row => ({
+      style: {}, classList: { toggle() {} }, removeAttribute() {},
+      checkbox: {}, querySelector() { return this.checkbox; },
+      getAttribute() { return 'r:' + row; },
+      get nextSibling() { return children[row + 1]; }
+    }));
+    return { children, firstChild: children[0] };
+  };
+  grid.rowHeaderLayer = makeLayer();
+  grid.selectionLayer = makeLayer();
+  let top = 11;
+  let reads = 0;
+  grid.bodyScroll = { get scrollTop() { reads++; return top; } };
+  const range = { start: 0, end: 3 };
+  grid.renderRowHeaders(range, true);
+  top = 15;
+  grid.renderSelectionCheckboxes(range, true);
+  assert.equal(reads, 2);
+  assert.deepEqual(grid.rowHeaderLayer.children.map(c => c.style.top), ['-11px', '20px', '51px']);
+  assert.deepEqual(grid.selectionLayer.children.map(c => c.style.top), ['-15px', '16px', '47px']);
+  assert.deepEqual(grid.selectionLayer.children.map(c => c.checkbox.checked), [false, true, false]);
 });

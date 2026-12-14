@@ -1,5 +1,5 @@
 import { createComboBoxFactory } from './combo-editbox.js?v=20261030-combogrid-v1';
-import { createComboGridPopupFactory } from './combogrid-popup.js?v=20261030-combogrid-v1';
+import { createComboGridPopupFactory } from './combogrid-popup.js?v=20261030-combogrid-cell-v2';
 
 //2026.10.30 by codex, Keep ComboBox data and value APIs while replacing only its dropdown renderer.
 export function createComboGridFactory(TextBox, definitions, FabGrid) {

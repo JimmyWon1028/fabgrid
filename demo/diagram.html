@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>fabui.Diagram Demo</title>
-  <script src="../dist/fabLoader.js?v=20260806-loader-v15"></script>
+  <script src="../dist/fabLoader.min.js?v=20261214-demo-min-v1"></script>
   <style>
     body {
       max-width: 1440px;
@@ -80,8 +80,8 @@
   <script>
     window.fabLoader
       .style([
-        '../dist/fabui.css?v=20260722-theme-css-split-v1',
-        '../dist/fabui.diagram.css?v=20260722-diagram-bundle-name-v1'
+        '../dist/fabui.min.css?v=20260722-theme-css-split-v1',
+        '../dist/fabui.diagram.min.css?v=20260722-diagram-bundle-name-v1'
       ])
       .script([
         'https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js',
@@ -93,7 +93,7 @@
         status.textContent += '｜CDN Day.js：載入成功 ' +
           window.dayjs('2026-07-23').format('YYYY/MM/DD');
       })
-      .script('./js/theme-loader.js?v=20260731-tree-icons-v1')
+      .script('./js/theme-loader.js?v=20261214-demo-min-v1')
       .run(function() {
         var themeLink = document.querySelector('link[data-fabui-theme]');
         if (themeLink) document.head.appendChild(themeLink);
@@ -101,6 +101,13 @@
       .script(
         '../dist/fabui.diagram.min.js?v=20260722-diagram-bundle-name-v1'
       )
+      //2026.12.14 by codex, Register selectable locales before Diagram creates and replaces property editors.
+      .script('../dist/locales/fabui-locale.zh-CN.min.js')
+      .script('../dist/locales/fabui-locale.zh-TW.min.js')
+      .script('../dist/locales/fabui-locale.en.min.js')
+      .run(function() {
+        window.fabui.setLocale(document.getElementById('diagram-locale').value);
+      })
       .script('./js/diagram-demo.js?v=20260725-remove-mono-variants-v1')
       .run(function() {
         window.mountFabUIDiagramDemo(window.fabui);

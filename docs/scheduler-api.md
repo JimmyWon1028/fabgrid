@@ -144,7 +144,7 @@ Resource color 會套用到對應行程；Timeline 使用第一組 resource 建�
 | --- | --- | --- |
 | `date()` / `date(value)` | Date / Scheduler | 取得或設定目前日期 |
 | `view()` / `view(type)` | string / Scheduler | 取得或切換 view |
-| `navigate(action)` | Scheduler | `previous`、`next` 或 `today` |
+| `navigate(action)` | Scheduler | `previous`、`next` 或 `today`；月份／年份切換將月底與閏日限制在目標月份的有效日期 |
 | `refresh()` | Scheduler | 重繪目前 view |
 | `resize(width?, height?)` | Scheduler | 更新 host 尺寸 |
 | `dataSource()` / `dataSource(array)` | Array / Scheduler | 取得或更換資料 |

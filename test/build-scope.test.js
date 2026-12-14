@@ -277,6 +277,10 @@ test('Lite build supports min-only isolated output', function() {
     assert.equal(fs.existsSync(path.join(tempDir, 'fabui.lite.esm.min.js')), false);
     assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep');
     css = fs.readFileSync(path.join(tempDir, 'fabui.lite.min.css'), 'utf8');
+    assert.match(css, /:root :is\(/);
+    assert.match(css, /:root :where\(/);
+    assert.doesNotMatch(css, /:root:is\(/);
+    assert.doesNotMatch(css, /:root:where\(/);
     assert.match(css, /\.icon-expand-all\b/);
     assert.match(css, /\.icon-collapse-all\b/);
     context = {};

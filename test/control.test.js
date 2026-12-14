@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Control, registerControl, unregisterControl } from '../src/core/control.js';
+import fabui from '../src/fabui.js';
+import {
+  registerControl as registerGridControl,
+  unregisterControl as unregisterGridControl
+} from '../src/core/control.js?v=20260716-control-events-v3';
+
+test('source-mode Grid shares the public Control prototype and host registry', function() {
+  var host = { nodeType: 1 };
+  var grid = Object.create(fabui.FabGrid.prototype);
+
+  assert.equal(grid instanceof fabui.Control, true);
+  registerGridControl(host, grid);
+  try {
+    assert.equal(fabui.Control.getControl(host), grid);
+  } finally {
+    unregisterGridControl(host, grid);
+  }
+  assert.equal(fabui.Control.getControl(host), null);
+});
 
 test('Control.getControl resolves a registered host element', function() {
   var host = { nodeType: 1 };

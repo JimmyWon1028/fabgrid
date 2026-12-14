@@ -440,7 +440,7 @@
 
 :root .fg-header-search-input:focus {
   border-color: var(--fg-editor-border);
-  background: #befcff;
+  background: var(--fui-control-focus-bg, var(--fui-config-input-focus-bg, #befcff));
   outline: none;
 }
 
@@ -466,7 +466,6 @@
   background-color: #e6f5ff;
   background-position: center center;
   background-repeat: no-repeat;
-  background-size: 16px 16px;
   box-sizing: border-box;
   opacity: 0.58;
   color: #1f2937;
@@ -474,6 +473,11 @@
   line-height: 1;
   cursor: pointer;
   transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+/*2026.12.03 by codex, Let clear icon classes control sizing while preserving other search icons. */
+:root .fg-header-search-icon:where(:not(.fg-header-search-clear)) {
+  background-size: 16px 16px;
 }
 
 :root .fg-header-search-icon:hover {
@@ -1605,7 +1609,7 @@
   padding: 0 6px;
   border: var(--fg-active-cell-border) solid var(--fg-editor-border);
   border-radius: 0;
-  background: #befcff;
+  background: var(--fui-control-focus-bg, var(--fui-config-input-focus-bg, #befcff));
   color: #111827;
   font: inherit;
   outline: none;
@@ -1633,7 +1637,7 @@
 
 :root .fg-editor-color {
   padding-left: 26px;
-  background-color: #befcff;
+  background-color: var(--fui-control-focus-bg, var(--fui-config-input-focus-bg, #befcff));
   background-image: linear-gradient(var(--fg-editor-color), var(--fg-editor-color));
   background-position: 6px center;
   background-repeat: no-repeat;
@@ -1663,7 +1667,6 @@
   background-color: #e6f5ff;
   background-position: center center;
   background-repeat: no-repeat;
-  background-size: 16px 16px;
   box-sizing: border-box;
   opacity: 0.58;
   color: #1f2937;
@@ -1671,6 +1674,11 @@
   line-height: 1;
   cursor: pointer;
   transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+/*2026.12.04 by codex, Let the ComboBox clear icon control its size without changing other triggers. */
+:root .fg-editor-trigger:where(:not(.fg-editor-trigger-combo-clear)) {
+  background-size: 16px 16px;
 }
 
 /*2026.10.30 by codex, Preserve the shared ComboGrid clear glyph without raising reset specificity. */

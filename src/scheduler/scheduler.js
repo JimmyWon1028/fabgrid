@@ -1702,12 +1702,15 @@ export function createSchedulerFactory(fabui) {
     var next;
     var amount = direction === 'next' ? 1 : -1;
     if (direction === 'today') next = new Date();
-    else if (view === 'month') {
+    //2026.12.02 by codex, Clamp month-end and leap-day navigation to the target month.
+    else if (view === 'month' || view === 'year') {
       next = schedulerDate(current);
-      next.setMonth(next.getMonth() + amount);
-    } else if (view === 'year') {
-      next = schedulerDate(current);
-      next.setFullYear(next.getFullYear() + amount);
+      next.setDate(1);
+      next.setMonth(next.getMonth() + amount * (view === 'year' ? 12 : 1));
+      next.setDate(Math.min(
+        current.getDate(),
+        new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+      ));
     } else if (view === 'week' || view === 'workWeek' || view === 'agenda') {
       next = schedulerAddDays(current, amount * 7);
     } else {
