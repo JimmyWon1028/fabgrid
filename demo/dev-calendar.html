@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>fabui.Calendar 開發版 Demo</title>
-  <link rel="stylesheet" href="../src/fabui.css?v=20260722-filter-icon-clear-v1">
+  <link rel="stylesheet" href="../src/fabui.css?v=20261217-calendar-holidays-v1">
   <script src="./js/theme-loader.js?v=20260731-tree-icons-v1"></script>
   <style>
     body {
@@ -130,10 +130,12 @@
     </section>
   </div>
 
-  <script src="./js/calendar-demo.js?v=20260725-remove-mono-variants-v1"></script>
+  <script src="./js/calendar-demo.js?v=20261217-calendar-holidays-v1"></script>
   <script type="module">
-    import fabui from '../src/fabui.js?v=20260725-remove-mono-variants-v1';
+    import fabui from '../src/fabui.js?v=20261218-lunar-v1';
 
+    window.fabui = fabui;
+    await import('../src/locales/fabui-locale.zh-TW.js?v=20260728-locale-packs-v1');
     window.mountFabUICalendarDemo(fabui);
   </script>
   <script type="module" src="./js/dev-controls.js?v=20260721-initial-filter-rules-v1"></script>

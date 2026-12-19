@@ -59,7 +59,7 @@ var timeSource = readFileSync(
   'utf8'
 );
 var numberStyle = readFileSync(
-  new URL('../src/editbox/number-editbox.css', import.meta.url),
+  new URL('../src/editbox/spinner.css', import.meta.url),
   'utf8'
 );
 var timeStyle = readFileSync(
@@ -79,6 +79,8 @@ test('FabUI core publishes EditBox with shared editor definitions', function() {
 
 test('EditBox exposes one class with simplified editor type names', function() {
   assert.equal(EditBox, NamedEditBox);
+  assert.equal(EditBox.defaults.focusable, true);
+  assert.equal(coreFabui.EditBox.defaults.focusable, true);
   assert.deepEqual(EditBox.editorTypes, [
     'text',
     'number',
@@ -86,7 +88,8 @@ test('EditBox exposes one class with simplified editor type names', function() {
     'date',
     'combo',
     'color',
-    'combogrid'
+    'combogrid',
+    'datetime'
   ]);
   assert.deepEqual(Object.keys(EditBox.locales), ['en']);
   assert.equal(EditBox.themes.length, 17);
@@ -134,6 +137,37 @@ test('every EditBox editor type defaults autoUnmask to false', function() {
   factories.forEach(function(factory) {
     assert.equal(factory.defaults.autoUnmask, false);
   });
+});
+
+test('DateBox only intercepts Enter before popup selection when explicitly disabled and open', function() {
+  const DateBox = createDateBoxFactory(createTextBoxFactory(editorDefinitions), editorDefinitions);
+  assert.equal(DateBox.defaults.selectOnEnter, true);
+  const calls = [];
+  const box = Object.assign(Object.create(DateBox.prototype), {
+    _editor: {},
+    _options: {...DateBox.defaults},
+    _panelVisible: true,
+    _datePopup: {
+      handleKeyDown() { calls.push('popup'); return box._panelVisible; },
+      hide() { calls.push('hide'); }
+    },
+    fix() { calls.push('fix'); }
+  });
+  const enter = { key: 'Enter', preventDefault() { calls.push('prevent'); } };
+  box._handleKeyDown(enter);
+  assert.deepEqual(calls.splice(0), ['popup']);
+  box._options.selectOnEnter = false;
+  box._handleKeyDown(enter);
+  assert.deepEqual(calls.splice(0), ['prevent', 'hide']);
+  box._panelVisible = false;
+  box._handleKeyDown(enter);
+  assert.deepEqual(calls.splice(0), ['popup', 'prevent', 'fix']);
+  for (const state of ['readonly', 'disabled']) {
+    box._options[state] = true;
+    box._handleKeyDown(enter);
+    assert.deepEqual(calls, []);
+    box._options[state] = false;
+  }
 });
 
 test('EditBox exposes a theme variable for focused editor background', function() {
@@ -205,8 +239,8 @@ test('Every EditBox editor type exposes a fix method for focus-leave commit', fu
   assert.match(editBoxSource, /removeEventListener\('focusout', this\._boundFocusOut\)/);
 });
 
-test('Combo EditBox expands its popup to fit long option text by default', function() {
-  assert.match(comboSource, /fitContent:\s*true/);
+test('Combo EditBox follows its anchor by default and supports opt-in content sizing', function() {
+  assert.equal(createComboBoxFactory(createTextBoxFactory()).defaults.fitContent, false);
   assert.match(
     comboSource,
     /fitContent:\s*this\._options\.fitContent/
@@ -293,4 +327,135 @@ test('Number EditBox supports left and right spinner controls', function() {
 
 test('Time EditBox aligns input text to the left by default', function() {
   assert.match(timeStyle, /\.fui-timebox \.fui-textbox-text\s*\{[^}]*text-align:\s*left;/s);
+});
+
+test('DateTimeBox validates the whole local date and 24-hour time before formatting', function() {
+  const datetime = EditBox.getEditorDefinition('datetime');
+  assert.equal(EditBox.getEditorDefinition('datetimebox'), datetime);
+  assert.equal(datetime.format('2024-02-29 23:59:59'), '2024/02/29 23:59:59');
+  assert.equal(datetime.format('20240229153000', { showSeconds: false }), '2024/02/29 15:30');
+  assert.equal(datetime.format('2024/02/29 00:00', { showSeconds: false, format: 'yyyy-MM-dd HH:mm' }), '2024-02-29 00:00');
+  assert.equal(datetime.getDataValue(new Date(2024, 1, 29, 12, 34, 56), { autoUnmask: true }), '20240229123456');
+  for (const value of ['2023/02/29 10:00:00', '2024/02/29 24:00:00', '2024/02/29 12:60:00',
+    '2024/02/29 12:00:60', '2024/02/29 12:00:', '2024/02/29 12:00:00x', '2024/02/29']) {
+    assert.equal(datetime.parse(value), null, value);
+  }
+  assert.ok(editorDefinitions.time.parse('24:00'));
+});
+
+function dynamicTextBox(initial) {
+  const TextBox = createTextBoxFactory(editorDefinitions);
+  const child = Object.create(TextBox.prototype);
+  const box = Object.create(EditBox.prototype);
+  const changes = [];
+  function field() {
+    return {
+      value: '', validity: {}, willValidate: true,
+      setCustomValidity(message) {
+        this.validationMessage = message;
+        this.validity.customError = !!message;
+      }
+    };
+  }
+  Object.assign(child, {
+    _source: field(), _editor: field(), _listeners: {}, _iconElements: [],
+    _options: {...TextBox.defaults, onChange: (value, old) => changes.push([value, old])}
+  });
+  Object.assign(box, {_editorType:'text', _control:child});
+  child.initValue(initial);
+  return {box, changes};
+}
+
+test('TextBox masks preserve value and copy policy through replacements, reset and removal', () => {
+  for (const [mask, raw, display] of [
+    ['9999/99/99','20261216','2026/12/16'],
+    ['9999/99','202612','2026/12'],
+    ['99:99','1530','15:30'],
+    ['99:99:99','153012','15:30:12'],
+    ['AA-99-*','Ab121','Ab-12-1']
+  ]) {
+    const {box, changes} = dynamicTextBox(raw);
+    assert.equal(box.setMask(mask,true),box);
+    assert.equal(box.getText(),display);
+    assert.equal(box.getValue(),raw);
+    assert.equal(box.options().value,raw);
+    assert.equal(box.options().mask,mask);
+    box.setMask(mask,false);
+    assert.equal(box.getValue(),display);
+    box.setMask(null);
+    assert.equal(box.getValue(),display);
+    box.setMask(mask,true).setMask(mask);
+    assert.equal(box.options().autoUnmask,true);
+    box.setMask(null);
+    assert.equal(box.getText(),raw);
+    assert.deepEqual(changes,[]);
+    box.setMask(mask).clear().reset();
+    assert.equal(box.getText(),display);
+    assert.deepEqual(changes,[['',raw],[raw,'']]);
+  }
+});
+
+test('Incompatible mask changes are atomic and preserve invalid drafts', () => {
+  const {box, changes} = dynamicTextBox('abc123');
+  assert.throws(()=>box.setMask('9999/99',true),RangeError);
+  assert.equal(box.getValue(),'abc123');
+  assert.equal(box.options().autoUnmask,false);
+  box.setText('2026-12-16').setMask('9999/99/99',true);
+  assert.throws(()=>box.setMask('9999/99',false),RangeError);
+  assert.equal(box.options().autoUnmask,true);
+  assert.equal(box.options().mask,'9999/99/99');
+  assert.equal(box.getText(),'2026/12/16');
+  assert.equal(box.getValue(),'20261216');
+  assert.equal(changes.length,1);
+  box.setText('20260230');
+  assert.equal(box.textbox().validity.customError,true);
+  box.setValue('20261').fix();
+  assert.equal(box.getText(),'2026/1');
+  assert.equal(box.textbox().validity.customError,true);
+  box.setMask(null);
+  assert.equal(box.textbox().validity.customError,false);
+  box.clear().setMask('99:99',true).setText('2460');
+  assert.equal(box.textbox().validity.customError,true);
+  box.setText('2359');
+  assert.equal(box.textbox().validity.customError,false);
+});
+
+test('Dynamic ASCII case updates both text and value silently, including masked text', () => {
+  const {box, changes} = dynamicTextBox('abc123中文-xyz éß!');
+  assert.equal(box.setCharCase('upper'),box);
+  assert.equal(box.options().charcase,'upper');
+  assert.equal(box.getValue(),'ABC123中文-XYZ éß!');
+  assert.equal(box.getText(),box.getValue());
+  box.setCharCase('lower');
+  assert.equal(box.getText(),'abc123中文-xyz éß!');
+  assert.equal(changes.length,0);
+  box.setCharCase('').setText('AbCd');
+  assert.equal(box.getValue(),'AbCd');
+  box.setMask('AA-AA',true).setCharCase('upper').setValue('AbCd');
+  assert.equal(box.getText(),'AB-CD');
+  assert.equal(box.getValue(),'ABCD');
+  assert.equal(changes.length,1);
+  for (const editor of ['number','datetime','combogrid']) {
+    const control = Object.assign(Object.create(EditBox.prototype),{_editorType:editor,_control:{}});
+    assert.equal(control.setMask('99:99').setCharCase('lower'),control);
+  }
+});
+
+test('Date spinner shares sides, initializes today and rolls calendar parts independently', () => {
+  const date = editorDefinitions.date;
+  const opts = {mask:'9999/99'};
+  const start = date.parse('202612',opts);
+  const result = (value,segment,step) => date.getDataValue(date.getSpinValue(value,segment,step,opts),opts);
+  assert.equal(createDateBoxFactory(createTextBoxFactory(editorDefinitions),editorDefinitions).defaults.spinner,false);
+  assert.equal(date.normalizeSpinner(true),'right');
+  assert.equal(date.normalizeSpinner('left'),'left');
+  assert.equal(result(start,0,1),'202712');
+  assert.equal(result(start,0,-1),'202512');
+  assert.equal(result(start,1,1),'202701');
+  assert.equal(result(date.parse('202601',opts),1,-1),'202512');
+  assert.equal(result(null,1,-1),date.getDataValue(new Date(),opts));
+  assert.equal(date.getSpinValue(date.parse('999912',opts),1,1,opts),null);
+  assert.equal(date.getDataValue(start,opts),'202612');
+  assert.equal(date.getDataValue(date.getSpinValue(new Date(2024,1,29),0,1,{}),{}),'2025-02-28');
+  assert.equal(date.getDataValue(date.getSpinValue(new Date(2024,0,31),1,1,{}),{}),'2024-02-29');
 });

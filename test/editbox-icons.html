@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI EditBox icon checks</title>
+  <style>
+    body { font: 14px Arial, sans-serif; }
+    .sample { margin: 8px; }
+    .sample > span:first-child { display: inline-block; width: 150px; }
+  </style>
+</head>
+<body>
+  <pre id="result">Running</pre>
+  <script type="module">
+    const mode = new URLSearchParams(location.search).get('mode') || 'source';
+    const bundle = mode === 'source' ? '../src/fabui' : mode === 'lite' ? '../dist/fabui.lite.min' : '../dist/fabui.min';
+    const output = document.querySelector('#result');
+    const sizes = {};
+    let singleLineCenter;
+    function centerFromTop(icon, shell) {
+      const rect = icon.getBoundingClientRect();
+      return rect.top + rect.height / 2 - shell.getBoundingClientRect().top;
+    }
+    let count = 0;
+    function check(condition, message) {
+      if (!condition) throw new Error(message);
+      count++;
+    }
+    function load(path) {
+      return new Promise((resolve, reject) => {
+        const css = path.endsWith('.css');
+        if (mode === 'source') path += '?v=20261219-memo-inset-v1';
+        const node = document.createElement(css ? 'link' : 'script');
+        if (css) {
+          node.rel = 'stylesheet';
+          node.href = path;
+        } else node.src = path;
+        node.onload = resolve;
+        node.onerror = () => reject(new Error(path));
+        document.head.appendChild(node);
+      });
+    }
+    try {
+      await load(bundle + '.css');
+      if (mode !== 'source') await load(bundle + '.js');
+      const ui = mode === 'source' ? (await import('../src/fabui.js?v=20261219-memo-scroll-v2')).default : window.fabui;
+      ui.setConfig({ input: { focusBackgroundColor: '#befcff' } });
+      const cases = [
+        ['plain', 97, 95, { clearButton: false }],
+        ['clear', 97, 91, {}],
+        ['custom', 102, 76, { icons: ['icon-refwin'], clearButton: false }],
+        ['reference', 102, 76, { icons: ['icon-refwin'] }],
+        ['edit', 322, 316, { icons: ['icon-editor-f'] }],
+        ['editShort', 214, 208, { icons: ['icon-editor-f'] }],
+        ['editOther', 215, 209, { icons: ['icon-editor-f'] }],
+        ['overlay', 240, 234, { icons: [{ text: 'E', width: 32, overlay: true }] }],
+        ['mixedEdit', 215, 163, { icons: ['icon-refwin', 'icon-editor-f'] }],
+        ['mixed', 171, 103, { iconWidth: 30, icons: ['icon-refwin', { width: 17, text: 'B' }, { width: 21, text: 'C' }] }],
+        ['memo', 507, 501, { multiline: true, height: 86, icons: [{ text: 'E' }] }],
+        ['combo', 237, 209, { editor: 'combo', editable: false }],
+        ['comboGrid', 237, 209, { editor: 'combogrid' }],
+        ['wideArrow', 237, 203, { editor: 'combo', iconWidth: 32 }],
+        ['noArrow', 97, 91, { editor: 'combo', hasDownArrow: false }]
+      ];
+      if (mode !== 'lite') cases.push(
+        ['date', 167, 161, { editor: 'date', clearButton: false }, '2026-12-16'],
+        ['dateClear', 167, 161, { editor: 'date' }, '2026-12-16'],
+        ['datetime', 167, 161, { editor: 'datetime', clearButton: false }, '2026/12/16 11:11:06'],
+        ['dateCustom', 219, 163, { editor: 'date', icons: [{ width: 22, text: 'D' }], iconWidth: 32 }, '2026-12-16'],
+        ['tax', 75, 49, { editor: 'number', icons: ['icon-refwin'], clearButton: false }, '12'],
+        ['number', 115, 109, { editor: 'number' }, '1234'],
+        ['spinner', 115, 85, { editor: 'number', spinner: true }, '1234'],
+        ['time', 130, 100, { editor: 'time', spinner: true }, '11:10:09']
+      );
+      for (const [name, width, expected, options, value = '1234567890'] of cases) {
+        const row = document.body.appendChild(document.createElement('div'));
+        row.className = 'sample';
+        row.appendChild(document.createElement('span')).textContent = name;
+        const source = row.appendChild(document.createElement('input'));
+        source.name = name;
+        const events = [];
+        const box = new ui.EditBox(source, {
+          width, clearButton: true, ...options,
+          data: [{ value, text: 'Example' }], columns: [{ binding: 'text' }],
+          onChange: () => events.push('change'), onClickIcon: i => events.push('icon' + i)
+        });
+        const input = box.textbox();
+        const shell = input.parentElement;
+        const addon = input.nextElementSibling;
+        const clear = addon.querySelector('.fui-textbox-clear-icon');
+        const visible = () => clear && getComputedStyle(clear).visibility === 'visible';
+        const rect = node => node.getBoundingClientRect();
+        const checkWidth = () => check(shell.offsetWidth === width && input.offsetWidth === expected,
+          name + ' outer/input ' + shell.offsetWidth + '/' + input.offsetWidth + ' expected ' + width + '/' + expected);
+        checkWidth();
+        check(!visible(), name + ' empty');
+        if (clear) {
+          clear.click();
+          check(!events.length, name + ' hidden click');
+        }
+        box.setValue(value);
+        box.focus();
+        checkWidth();
+        check(document.activeElement === input, name + ' focus');
+        check(getComputedStyle(input).backgroundColor === 'rgb(190, 252, 255)', name + ' fill');
+        sizes[name] = input.offsetWidth;
+        if (name === 'plain' || name === 'memo' || name === 'combo') {
+          const style = getComputedStyle(input);
+          check(style.fontSize === '14px' && (name === 'memo' ? style.fontFamily === 'monospace' : style.fontFamily.startsWith('Arial')), name + ' font ' + style.fontFamily);
+        }
+        if (name === 'edit') {
+          box.setValue('1234567890'.repeat(4).slice(1));
+          input.setSelectionRange(39, 39);
+          check(input.scrollWidth <= input.clientWidth && input.scrollLeft === 0, name + ' 39 digits');
+          check(getComputedStyle(addon).backgroundColor === 'rgba(0, 0, 0, 0)', name + ' transparent overlay');
+        }
+        if (name === 'tax') {
+          check(getComputedStyle(input).textAlign === 'right' && input.offsetWidth === width - box.getIcon(0).offsetWidth, 'number alignment');
+        }
+        if (name === 'clear') {
+          input.setSelectionRange(2, 8);
+          check(input.selectionStart === 2 && input.selectionEnd === 8, name + ' selection');
+          input.setSelectionRange(10, 10);
+          check(input.scrollWidth <= input.clientWidth && input.scrollLeft === 0, name + ' ten digits');
+          box.setValue('1234567890'.repeat(6));
+          input.scrollLeft = input.scrollWidth;
+          check(input.scrollLeft > 0, name + ' long text scroll');
+          box.setValue(value);
+        }
+        row.scrollIntoView({ block: 'nearest' });
+        const icons = Array.from(addon.children).filter(el => el !== clear);
+        const first = icons[0];
+        const edge = first ? rect(first).left : rect(shell).left + shell.clientLeft + shell.clientWidth;
+        if (name === 'combo' || name === 'comboGrid') {
+          const arrow = getComputedStyle(first, '::before');
+          check(first.offsetWidth === 26 && arrow.backgroundColor === 'rgb(29, 150, 232)' && arrow.clipPath !== 'none', name + ' chevron');
+        }
+        if (name === 'date' || name === 'datetime') check(first.offsetWidth === 26, name + ' calendar');
+        if (clear) {
+          const style = getComputedStyle(clear);
+          check(visible() && style.position === 'absolute' && style.backgroundSize === '8px 8px', name + ' clear');
+          const combo = options.editor === 'combo';
+          check(combo ? style.backgroundPosition === '50% 50%' : style.backgroundPositionX.includes(first ? '1px' : '4px'), name + ' position ' + style.backgroundPositionX);
+          check(clear.offsetWidth === (combo ? options.iconWidth || 26 : 18) && rect(clear).right === edge, name + ' edge');
+          if (!options.multiline) check(rect(clear).top === rect(input).top, name + ' top');
+          check(clear.offsetHeight === (options.multiline ? 22 : input.offsetHeight), name + ' height');
+          check(document.elementFromPoint(edge - 4, rect(clear).top + 10) === clear, name + ' hit');
+        }
+        if (name === 'edit') singleLineCenter = centerFromTop(first, shell);
+        if (options.multiline) {
+          check(shell.offsetHeight === 86 && getComputedStyle(input).padding === '0px 4px', name + ' padding');
+          check(centerFromTop(clear, shell) === singleLineCenter && centerFromTop(first, shell) === singleLineCenter, name + ' top alignment');
+        }
+        if (name === 'mixed') {
+          events.length = 0;
+          icons.forEach((icon, index) => {
+            check(box.getIcon(index) === icon && document.elementFromPoint(rect(icon).left + 1, rect(icon).top + 6) === icon, name + ' icon hit');
+            icon.click();
+          });
+          check(events.join() === 'icon0,icon1,icon2', name + ' indices');
+        }
+        input.blur();
+        checkWidth();
+        events.length = 0;
+        box.readonly(true).focus();
+        if (clear) clear.click();
+        check(input.readOnly && !visible() && !events.length && getComputedStyle(shell).backgroundColor === 'rgb(226, 226, 226)', name + ' readonly');
+        box.readonly(false).disable();
+        check(input.disabled && !visible(), name + ' disabled');
+        box.enable();
+        checkWidth();
+        box.resize(width + 37);
+        check(input.offsetWidth === expected + 37, name + ' resize');
+        box.resize(width);
+        checkWidth();
+        if (clear) {
+          check(visible() && rect(clear).right === edge, name + ' restored');
+          events.length = 0;
+          clear.click();
+          check(document.activeElement === input && !visible() && !source.value, name + ' cleared');
+          input.blur();
+          check(events.filter(x => x === 'change').length === 1, name + ' event count ' + events);
+          checkWidth();
+        }
+        box.setValue(value);
+        box.clear();
+        check(!visible(), name + ' programmatic clear');
+        if (name !== 'clear') box.setValue(value);
+      }
+      //2026.12.19 by codex, Check the scrollbar hit area with and without a trailing editor action.
+      for (const icons of [[], ['icon-edit'], [{ text: 'E', width: 32 }, 'icon-refwin']]) {
+        const source = document.body.appendChild(document.createElement('input'));
+        const lines = '1\n2\n3\n4\n5\n6\n7';
+        const box = new ui.EditBox(source, {
+          width: 622, height: 64, multiline: true, icons, clearButton: true, value: lines
+        });
+        const input = box.textbox();
+        const clear = input.nextElementSibling.querySelector('.fui-textbox-clear-icon');
+        const checkOverflow = () => {
+          input.scrollIntoView({ block: 'nearest' });
+          const rect = input.getBoundingClientRect();
+          check(input.scrollHeight > input.clientHeight && getComputedStyle(input).overflowY === 'auto', 'vertical overflow');
+          const gutter = input.offsetWidth - input.clientWidth;
+          check(input.offsetWidth === 616 && rect.right === input.parentElement.getBoundingClientRect().right - 5, 'scrollbar at right edge');
+          check(clear.getBoundingClientRect().right <= rect.right - gutter, 'clear before scrollbar');
+          check(centerFromTop(clear, input.parentElement) === singleLineCenter, 'memo clear alignment');
+          for (let i = 0; i < icons.length; i++) {
+            const icon = box.getIcon(i).getBoundingClientRect();
+            check(icon.top === clear.getBoundingClientRect().top && icon.height === clear.offsetHeight, 'memo icon alignment');
+            check(icon.right <= rect.right - gutter, 'icon before scrollbar');
+          }
+          for (const y of [rect.top + 8, rect.top + rect.height / 2, rect.bottom - 8]) {
+            check(document.elementFromPoint(rect.right - 5, y) === input, 'scrollbar hit');
+          }
+          input.scrollTop = input.scrollHeight;
+          check(input.scrollTop > 0 && box.getValue() === lines, 'scroll without changing text');
+        };
+        checkOverflow();
+        box.focus();
+        checkOverflow();
+        input.blur();
+        checkOverflow();
+        box.resize(622, 180);
+        check(input.offsetWidth === 616 && input.scrollHeight === input.clientHeight, 'tall memo restores overlay');
+        box.resize(622, 64);
+        checkOverflow();
+        clear.click();
+        check(!input.value && input.offsetWidth === 616, 'empty memo restores overlay');
+        input.value = lines;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        checkOverflow();
+        box.setValue('short');
+        check(input.offsetWidth === 616 && input.scrollHeight === input.clientHeight, 'short memo restores overlay');
+        if (icons.length === 1) {
+          box.setValue(lines);
+          input.scrollTop = 0;
+          continue;
+        }
+        box.dispose();
+        source.remove();
+      }
+      output.textContent = 'PASS ' + count + ' ' + mode + ' ' + JSON.stringify(sizes);
+    } catch (error) {
+      output.textContent = 'FAIL ' + count + ' ' + error.stack;
+    }
+  </script>
+</body>
+</html>

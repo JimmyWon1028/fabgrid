@@ -1,5 +1,7 @@
 :root .fui-checkgroup,
-:root .fui-checkgroup * {
+:root .fui-checkgroup :where(
+  .fui-checkgroup-item
+) {
   box-sizing: border-box;
 }
 

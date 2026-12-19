@@ -1,5 +1,10 @@
 :root .fui-checkbox,
-:root .fui-checkbox * {
+:root .fui-checkbox :where(
+  .fui-checkbox-control,
+  .fui-checkbox-input,
+  .fui-checkbox-box,
+  .fui-checkbox-label
+) {
   box-sizing: border-box;
 }
 

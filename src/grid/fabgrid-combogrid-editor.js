@@ -1,4 +1,4 @@
-import { createComboGridPopupFactory } from '../editbox/combogrid-popup.js?v=20261030-combogrid-cell-v2';
+import { createComboGridPopupFactory } from '../editbox/combogrid-popup.js?v=20261218-combogrid-scroll-v1';
 
 //2026.10.30 by codex, Share the native ComboGrid popup while retaining the Grid editor lifecycle.
 export function installFabGridComboGridEditor(FabGrid, context) {

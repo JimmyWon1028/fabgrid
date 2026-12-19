@@ -292,7 +292,7 @@ test('Tree supports width fitting and managed external drop targets', function()
   assert.match(source, /onExternalDrop/);
   assert.match(source, /_clearExternalDropState/);
   assert.match(source, /this\.removeEventListener\(\)/);
-  assert.match(css, /\.fui-tree-fit-width \.fui-tree-node/);
+  assert.match(css, /\.fui-tree-item-fit > \.fui-tree-node/);
   assert.match(css, /\.fui-tree-external-drop-active/);
 });
 
@@ -373,9 +373,9 @@ test('Tree uses the matching EasyUI sprite assets for every FabUI theme', functi
 
   themes.forEach(function(theme) {
     var css = theme === 'default' ? baseCss : readFileSync(
-      new URL('../src/theme/' + theme + '/components.css', import.meta.url),
+      new URL('../src/theme/fabgrid.' + theme + '.css', import.meta.url),
       'utf8'
-    );
+    ) + readFileSync(new URL('../src/theme/sprite-images.css', import.meta.url), 'utf8');
     var png = readFileSync(
       new URL('../src/theme/' + theme + '/images/tree_icons.png', import.meta.url)
     );
@@ -389,12 +389,12 @@ test('Tree uses the matching EasyUI sprite assets for every FabUI theme', functi
     if (theme !== 'default') {
       assert.match(
         css,
-        /\.fui-tree \.fui-tree-expander::before,[\s\S]*?\.fui-tree-icon-file::before,[\s\S]*?\.fui-tree\.fui-tree-lines \.fui-tree-indent-line::before\s*\{[\s\S]*?background-image:\s*var\(--fui-tree-icons\)/,
+        /\.fui-tree \.fui-tree-expander::before,[\s\S]*?\.fui-tree-icon-file::before,[\s\S]*?\.fui-tree \.fui-tree-item-lines > :where\(\.fui-tree-node\) > \.fui-tree-indent-line::before\s*\{[\s\S]*?background-image:\s*var\(--fui-tree-icons\)/,
         theme
       );
       assert.match(
         css,
-        /\.fui-tree \.fui-tree-node-loading \.fui-tree-icon::before\s*\{[\s\S]*?background-image:\s*var\(--fui-tree-loading\)/,
+        /\.fui-tree \.fui-tree-node-loading > \.fui-tree-icon::before\s*\{[\s\S]*?background-image:\s*var\(--fui-tree-loading\)/,
         theme
       );
     }

@@ -469,6 +469,26 @@ export function createEditorDefinitions() {
     return handleDateDelete(editor, key, yymmOptions);
   }
 
+  //2026.12.16 by codex, Change the requested calendar part and clamp the day at month end.
+  function getDateSpinValue(date, segment, direction, options) {
+    var next = date ? new Date(date.getTime()) : new Date();
+    var monthOnly = isYearMonthMask(options);
+    var day = monthOnly ? 1 : next.getDate();
+    next.setHours(0, 0, 0, 0);
+    if (monthOnly) next.setDate(1);
+    if (date) {
+      if (segment === 2 && !monthOnly) {
+        next.setDate(day + direction);
+      } else {
+        next.setDate(1);
+        if (segment === 1) next.setMonth(next.getMonth() + direction);
+        else next.setFullYear(next.getFullYear() + direction);
+        next.setDate(Math.min(day, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
+      }
+    }
+    return next.getFullYear() >= 1000 && next.getFullYear() <= 9999 ? next : null;
+  }
+
   function isYearMonthMask(options) {
     var mask = options && options.mask ? String(options.mask) : '';
     return mask === '9999/99' || mask === '9999-99';
@@ -706,6 +726,9 @@ export function createEditorDefinitions() {
       className: 'textbox-f datebox-f fg-editor-datebox',
       inputMode: 'numeric',
       mask: '9999/99/99',
+      normalizeSpinner: normalizeNumberSpinner,
+      getSpinValue: getDateSpinValue,
+      getCaretPosition: getDateCaretPosition,
       autoUnmask: false,
       sanitize: function(value, options) {
         return isYearMonthMask(options) ? formatYymm(value, options) : formatDate(value, options);

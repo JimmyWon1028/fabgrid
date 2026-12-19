@@ -95,7 +95,7 @@
           <strong class="lookup-popup-title">{{ text.popupGridTitle }}</strong>
           <div class="lookup-popup-controls">
             <button
-              class="lookup-popup-icon-button icon-close"
+              class="lookup-popup-icon-button fui-icon icon-close"
               type="button"
               :aria-label="text.close"
               :title="text.close"
@@ -124,21 +124,21 @@
         </div>
         <div class="lookup-popup-footer">
           <button
-            class="lookup-popup-button icon-clear"
+            class="lookup-popup-button fui-icon icon-clear"
             type="button"
             @click="clearLookupSelection"
           >
             {{ text.clearFilter }}
           </button>
           <button
-            class="lookup-popup-button icon-remove"
+            class="lookup-popup-button fui-icon icon-remove"
             type="button"
             @click="closeLookupPopup"
           >
             {{ text.cancel }}
           </button>
           <button
-            class="lookup-popup-button icon-check"
+            class="lookup-popup-button fui-icon icon-check"
             type="button"
             @click="applyLookupValue"
           >

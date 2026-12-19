@@ -71,7 +71,7 @@
   --fui-accordion-selected-text: #39c;
 }
 
-:root .fui-button {
+:root .fui-button:where(:not(.fui-button-custom-style)) {
   --fui-button-bg-start: #fafafa;
   --fui-button-bg-end: #fafafa;
   --fui-button-bg-hover: #eee;
@@ -104,23 +104,6 @@
   --fui-control-icon: #666;
 }
 
-:root .fui-accordion {
-  --fui-accordion-arrows: url('./images/accordion_arrows.png');
-}
-
-:root .fui-accordion .fui-accordion-toggle {
-  background-image: url('./images/accordion_arrows.png');
-}
-
-:root .fui-panel,
-:root .fui-window {
-  --fui-panel-tools: url('./images/panel_tools.png');
-}
-
-:root .fui-layout {
-  --fui-layout-arrows: url('./images/layout_arrows.png');
-}
-
 :root .fui-layout {
   --fui-layout-splitter: #fff;
   --fui-layout-splitter-active: #ccc;
@@ -132,17 +115,15 @@
 
 :root .fui-menu {
   --fui-menu-bg: #ffffff;
-  --fui-menu-border: #dddddd;
-  --fui-menu-divider: #eeeeee;
+  --fui-menu-border-width: 0px;
+  --fui-menu-padding-x: 0px;
+  --fui-menu-divider: #dfdfdf;
   --fui-menu-hover-bg: #eeeeee;
-  --fui-menu-hover-border: #dddddd;
+  --fui-menu-hover-border: transparent;
+  --fui-menu-hover-text: #3399cc;
+  --fui-menu-hover-radius: 0;
+  --fui-menu-box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24);
   --fui-menu-text: #404040;
-  border-radius: 4px;
-}
-
-:root .fui-menu {
-  --fui-menu-hover-bg: #e0f2f1;
-  --fui-menu-hover-border: #39c5bb;
 }
 
 :root .fui-panel {
@@ -177,8 +158,6 @@
 }
 
 :root .fui-tree {
-  --fui-tree-icons: url('./images/tree_icons.png');
-  --fui-tree-loading: url('./images/loading.gif');
   --fui-tree-hover-bg: #eeeeee;
   --fui-tree-hover-text: #404040;
   --fui-tree-selected-bg: #eeeeee;
@@ -186,17 +165,16 @@
   --fui-tree-editor-border: #dfdfdf;
 }
 
-:root .fui-tree .fui-tree-expander::before,
-:root .fui-tree .fui-tree-checkbox::before,
-:root .fui-tree .fui-tree-icon-folder::before,
-:root .fui-tree .fui-tree-icon-folder-open::before,
-:root .fui-tree .fui-tree-icon-file::before,
-:root .fui-tree.fui-tree-lines .fui-tree-indent-line::before {
-  background-image: var(--fui-tree-icons);
-}
-
-:root .fui-tree .fui-tree-node-loading .fui-tree-icon::before {
-  background-image: var(--fui-tree-loading);
+/*2026.12.17 by codex, Limit the dialog palette to standard actions in a framed Window. */
+:root :where(.fui-window:not(.fui-window-thin-border, .fui-window-no-border) >
+  .fui-window-header:not([hidden]) ~ .fui-window-footer >
+  [data-fui-window-actions]:only-child:not([hidden], [class], [id], [style], :has(> :is(:not(.fui-button), .fui-menu-button)))
+) > .fui-button:where(:not(.fui-button-custom-style, .fui-button-plain, .fui-button-outline, .fui-button-selected)) {
+  --fui-button-text: #404040;
+  --fui-button-text-hover: var(--fui-button-text);
+  --fui-button-border: #dfdfdf;
+  --fui-button-border-hover: #ccc;
+  background: var(--fui-button-bg-start);
 }
 
 :root .fui-window-mask {
@@ -211,6 +189,7 @@
   --fui-window-body-bg: #fff;
   --fui-window-body-text: #404040;
   --fui-window-footer-bg: #fafafa;
+  --fui-window-footer-border: #dfdfdf;
   --fui-window-footer-text: #404040;
   --fui-window-tool-hover: #eee;
   --fui-window-tool-radius: 2px;

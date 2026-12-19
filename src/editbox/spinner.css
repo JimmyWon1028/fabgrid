@@ -1,0 +1,61 @@
+/*2026.12.16 by codex, Share the number and time spinner with Grid editors in both bundles. */
+:root .fui-numberbox-spinner {
+  display: inline-flex;
+  flex: 0 0 28px;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 28px;
+  height: 100%;
+  background: transparent;
+}
+
+:root .fui-numberbox-spinner-button {
+  position: relative;
+  flex: 1 1 50%;
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--fui-control-trigger-bg, #e0ecff);
+  color: var(--fui-control-icon, #555);
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+:root .fui-numberbox-spinner-button + .fui-numberbox-spinner-button {
+  border-top: 1px solid var(--fui-control-border, #95b8e7);
+}
+
+:root .fui-numberbox-spinner-button::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+:root .fui-numberbox-spinner-up::before {
+  border-bottom: 4px solid currentColor;
+}
+
+:root .fui-numberbox-spinner-down::before {
+  border-top: 4px solid currentColor;
+}
+
+:root .fui-numberbox-spinner-button:enabled:hover,
+:root .fui-numberbox-spinner-button:focus-visible {
+  outline: 0;
+  background: var(--fui-control-hover, #eaf2ff);
+  color: var(--fui-control-icon, #555);
+  opacity: 1;
+}
+
+:root .fui-numberbox-spinner-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

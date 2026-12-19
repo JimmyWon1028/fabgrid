@@ -6,6 +6,11 @@ var MENU_THEMES = [
 ];
 var activeMenu = null;
 var menuZIndex = 110000;
+var fixedMenuMinWidth = 120;
+
+function autoMenuWidth(width, originalWidth) {
+  return width === 'auto' || ((width == null || width === '') && (!originalWidth || originalWidth === 'auto'));
+}
 
 function assignMenuOptions(target) {
   var index;
@@ -57,15 +62,6 @@ function directElementChildren(element) {
   });
 }
 
-function directChildByTag(element, tagName) {
-  var children = directElementChildren(element);
-  var index;
-  for (index = 0; index < children.length; index += 1) {
-    if (children[index].tagName === tagName) return children[index];
-  }
-  return null;
-}
-
 function directChildByClass(element, className) {
   var children = directElementChildren(element);
   var index;
@@ -76,16 +72,13 @@ function directChildByClass(element, className) {
 }
 
 function readMenuItemText(element) {
-  var label = directChildByTag(element, 'SPAN');
-  var clone;
-  var nested;
-  if (label) return label.textContent == null ? '' : label.textContent.trim();
-  clone = element.cloneNode(true);
-  nested = directElementChildren(clone);
-  nested.forEach(function(child) {
-    if (child.tagName === 'DIV') child.remove();
-  });
-  return clone.textContent == null ? '' : clone.textContent.trim();
+  //2026.12.16 by codex, Read translated inline labels and text nodes in order, excluding submenu and custom content blocks.
+  return Array.prototype.map.call(element.childNodes, function(child) {
+    if (child.nodeType === 3 || (child.nodeType === 1 && child.tagName !== 'DIV')) {
+      return child.textContent;
+    }
+    return '';
+  }).join('').trim();
 }
 
 function parseMenuDataValue(value) {
@@ -155,6 +148,7 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
   function FabMenu(element, options) {
     var host = resolveMenuElement(element);
     var markupItems;
+    var settings;
     if (!(this instanceof FabMenu)) return new FabMenu(element, options);
     if (!host) throw new Error('fabui.Menu requires a host element.');
     if (host.__fabuiMenu) return host.__fabuiMenu;
@@ -180,15 +174,21 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
       nextSibling: host.nextSibling
     };
     this._themeSource = host.parentElement || document.body;
-    this._options = assignMenuOptions({}, FabMenu.defaults, this._readElementOptions(), options || {});
+    this._originalWidth = host.style.width;
+    settings = assignMenuOptions({}, this._readElementOptions(), options || {});
+    this._options = assignMenuOptions({}, FabMenu.defaults, settings);
     this._options.align = normalizeMenuAlign(this._options.align);
     this._options.locale = normalizeMenuLocale(this._options.locale);
     if (!localePacks[this._options.locale]) this._options.locale = 'en';
-    this._options.minWidth = Math.max(0, menuNumber(this._options.minWidth, 120));
+    this._options.inline = menuBoolean(this._options.inline, false);
+    //2026.12.17 by codex, Preserve the previous minimum for explicit widths and inline layouts.
+    if (settings.minWidth == null && (this._options.inline || !autoMenuWidth(this._options.width, this._originalWidth))) {
+      this._options.minWidth = fixedMenuMinWidth;
+    }
+    this._options.minWidth = Math.max(0, menuNumber(this._options.minWidth, FabMenu.defaults.minWidth));
     this._options.itemHeight = Math.max(22, menuNumber(this._options.itemHeight, 32));
     this._options.duration = Math.max(0, menuNumber(this._options.duration, 100));
     this._options.hideOnUnhover = menuBoolean(this._options.hideOnUnhover, true);
-    this._options.inline = menuBoolean(this._options.inline, false);
     this._options.fit = menuBoolean(this._options.fit, false);
     markupItems = this._readMarkupItems(host);
     this.items = markupItems.length ? markupItems : this._normalizeItems(this._options.items, null);
@@ -237,6 +237,9 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
       if (attribute != null) options[name] = menuBoolean(attribute, false);
     });
     parsed = parseMenuDataOptions(host.getAttribute('data-options'));
+    if (options.minWidth == null && /^\d+(\.\d+)?px$/.test(host.style.minWidth)) {
+      options.minWidth = parseFloat(host.style.minWidth);
+    }
     return assignMenuOptions(options, parsed);
   };
 
@@ -334,11 +337,11 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     host.setAttribute('aria-label', this._options.ariaLabel || this._getText('menu'));
     host.tabIndex = -1;
     host.hidden = !this._options.inline;
-    host.style.minWidth = this._options.minWidth + 'px';
+    this._applyWidth();
     host.style.setProperty('--fui-menu-item-height', this._options.itemHeight + 'px');
     host.style.zIndex = String(menuNumber(this._options.zIndex, 110000));
     this.listElement = document.createElement('div');
-    this.listElement.className = 'fui-menu-list';
+    this.listElement.className = this._options.inline ? 'fui-menu-list' : 'fui-menu-list fui-menu-scroll';
     this.listElement.setAttribute('role', 'presentation');
     host.appendChild(this.listElement);
   };
@@ -353,9 +356,7 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
       fragment.appendChild(self._renderItem(item));
     });
     this.listElement.appendChild(fragment);
-    if (this._options.fit && this._options.inline && this.hostElement.parentElement) {
-      this.hostElement.style.width = '100%';
-    }
+    this._positionAutoWidth();
     return this;
   };
 
@@ -410,10 +411,15 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
       element.setAttribute('aria-expanded', 'false');
       arrow.setAttribute('aria-label', this._getText('submenu'));
       submenu = document.createElement('div');
-      submenu.className = 'fui-menu-submenu';
+      submenu.className = this._options.inline ? 'fui-menu-submenu' : 'fui-menu-submenu fui-menu-floating';
       submenu.setAttribute('role', item.content != null ? 'presentation' : 'menu');
       submenu.hidden = true;
-      if (item.submenuWidth) submenu.style.width = String(item.submenuWidth);
+      if (item.content == null && autoMenuWidth(item.submenuWidth)) {
+        submenu.classList.add('fui-menu-auto');
+        submenu.style.minWidth = this._options.minWidth + 'px';
+      } else if (item.submenuWidth) {
+        submenu.style.width = String(item.submenuWidth);
+      }
       if (item.content != null) {
         content = document.createElement('div');
         content.className = 'fui-menu-content';
@@ -421,8 +427,16 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
         else content.innerHTML = String(item.content);
         submenu.appendChild(content);
       } else {
+        //2026.12.18 by codex, Keep each popup frame and icon divider outside its scrolling rows.
+        var list = submenu;
+        if (!this._options.inline) {
+          list = document.createElement('div');
+          list.className = 'fui-menu-list fui-menu-scroll';
+          list.setAttribute('role', 'presentation');
+          submenu.appendChild(list);
+        }
         item.children.forEach(function(child) {
-          submenu.appendChild(self._renderItem(child));
+          list.appendChild(self._renderItem(child));
         });
       }
       element.appendChild(submenu);
@@ -437,15 +451,30 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
   FabMenu.prototype._bind = function() {
     var self = this;
     this._onPointerOver = function(event) {
-      var element = event.target.closest('.fui-menu-item');
-      if (!element || !self.hostElement.contains(element)) return;
+      if (self._waitForPointerMove) return;
+      var element = event.target.closest('.fui-menu-item, .fui-menu-separator, .fui-menu-list, .fui-menu-submenu, .fui-menu');
+      var item = element && element.__fabuiMenuItem;
+      if (!element || !self.hostElement.contains(element) || event.target.closest('.fui-menu-content')) return;
       self._pointerInside = true;
       self._cancelHide();
-      self._activateItem(element.__fabuiMenuItem, false);
-      if (element.__fabuiMenuItem.submenuElement) self._openSubmenu(element.__fabuiMenuItem);
-      else self._closeSiblingSubmenus(element.__fabuiMenuItem);
+      self.hostElement.classList.add('fui-menu-pointer');
+      if (!item || item.separator || item.disabled) {
+        self._clearActiveItem();
+        if (item && item.disabled) self._closeSiblingSubmenus(item);
+        return;
+      }
+      self._activateItem(item, false);
+      if (item.submenuElement) self._openSubmenu(item);
+      else self._closeSiblingSubmenus(item);
+    };
+    //2026.12.18 by codex, Keyboard scrolling can put a different item under a stationary pointer.
+    this._onPointerMove = function(event) {
+      if (!self._waitForPointerMove) return;
+      self._waitForPointerMove = false;
+      self._onPointerOver(event);
     };
     this._onPointerLeave = function() {
+      self._waitForPointerMove = false;
       if (
         self._pointerInside &&
         self._options.hideOnUnhover &&
@@ -473,6 +502,10 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
         event.target.closest('.fui-menu-content') &&
         event.key !== 'Escape'
       ) return;
+      self.hostElement.classList.remove('fui-menu-pointer');
+      if (!self._activeItem && event.target === document.activeElement) {
+        self._activateItem(event.target.__fabuiMenuItem, false);
+      }
       self._handleKeyDown(event);
     };
     this._onDocumentPointerDown = function(event) {
@@ -483,10 +516,16 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     this._onDocumentKeyDown = function(event) {
       if (event.key === 'Escape') self.hide(event);
     };
-    this._onViewportChange = function() {
-      if (self._visible && !self._options.inline) self.hide();
+    this._onViewportChange = function(event) {
+      if (!self._visible || self._options.inline) return;
+      if (event.type === 'scroll' && event.target.nodeType === 1 && self.hostElement.contains(event.target)) {
+        if (event.target.classList.contains('fui-menu-scroll')) self._alignChildren(event.target);
+        return;
+      }
+      self.hide();
     };
     this.addEventListener(this.hostElement, 'pointerover', this._onPointerOver);
+    this.addEventListener(this.hostElement, 'pointermove', this._onPointerMove);
     this.addEventListener(this.hostElement, 'pointerenter', this._onPointerEnter);
     this.addEventListener(this.hostElement, 'pointerleave', this._onPointerLeave);
     this.addEventListener(this.hostElement, 'click', this._onClick);
@@ -529,6 +568,7 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
 
   FabMenu.prototype._itemsForPanel = function(panel) {
     var items = [];
+    if (panel && panel.classList.contains('fui-menu-floating')) panel = panel.firstElementChild;
     var elements = panel ? panel.children : [];
     var index;
     var item;
@@ -551,14 +591,29 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     return this.listElement;
   };
 
-  FabMenu.prototype._activateItem = function(item, focus) {
-    if (!item || item.separator || item.disabled || item.hidden) return false;
+  FabMenu.prototype._clearActiveItem = function() {
     if (this._activeItem && this._activeItem.target) {
       this._activeItem.target.classList.remove('fui-menu-item-active');
     }
+    this._activeItem = null;
+  };
+
+  FabMenu.prototype._activateItem = function(item, focus) {
+    if (!item || item.separator || item.disabled || item.hidden) return false;
+    this._clearActiveItem();
     this._activeItem = item;
     item.target.classList.add('fui-menu-item-active');
-    if (focus) item.target.focus();
+    if (focus && this._options.inline) item.target.focus();
+    else if (focus) {
+      var list = item.target.parentElement;
+      var top = item.target.offsetTop;
+      var bottom = top + item.target.offsetHeight;
+      var previousTop = list.scrollTop;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+      if (previousTop !== list.scrollTop && this._pointerInside) this._waitForPointerMove = true;
+      item.target.focus({ preventScroll: true });
+    }
     return true;
   };
 
@@ -603,6 +658,20 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     }, this);
   };
 
+  //2026.12.18 by codex, Follow the open branch until its parent row leaves the scrollport.
+  FabMenu.prototype._alignChildren = function(list) {
+    var row = list.querySelector(':scope > .fui-menu-item-open');
+    if (!row) return;
+    var item = row.__fabuiMenuItem;
+    if (row.offsetTop + row.offsetHeight <= list.scrollTop || row.offsetTop >= list.scrollTop + list.clientHeight) {
+      if (this._activeItem && item.submenuElement.contains(this._activeItem.target)) this._clearActiveItem();
+      if (item.submenuElement.contains(document.activeElement)) this.hostElement.focus({ preventScroll: true });
+      this._closeItemSubmenu(item, true);
+      return;
+    }
+    this._positionSubmenu(item);
+  };
+
   FabMenu.prototype._positionSubmenu = function(item) {
     var submenu = item.submenuElement;
     var itemRect;
@@ -611,41 +680,46 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     var viewportHeight;
     var opensLeft;
     if (!submenu) return;
+    var list = directChildByClass(submenu, 'fui-menu-list');
+    var opening = submenu.hidden;
     submenu.style.left = '';
     submenu.style.right = '';
     submenu.style.top = '';
-    submenu.hidden = false;
-    itemRect = item.target.getBoundingClientRect();
-    submenuRect = submenu.getBoundingClientRect();
     viewportWidth = document.documentElement.clientWidth;
     viewportHeight = document.documentElement.clientHeight;
-    opensLeft = this._options.align === 'right';
-    if (this._options.align === 'right') {
-      submenu.style.left = 'auto';
-      submenu.style.right = 'calc(100% - 4px)';
-    } else {
-      submenu.style.left = 'calc(100% - 4px)';
-      submenu.style.right = 'auto';
+    submenu.hidden = false;
+    if (!this._options.inline) {
+      if (list) list.style.maxHeight = Math.max(0, viewportHeight - 6) + 'px';
+      else submenu.style.maxHeight = viewportHeight + 'px';
+      if (opening) (list || submenu).scrollTop = 0;
     }
+    itemRect = item.target.getBoundingClientRect();
+    submenuRect = submenu.getBoundingClientRect();
+    opensLeft = this._options.align === 'right';
     if (
       this._options.align !== 'right' &&
       itemRect.right + submenuRect.width > viewportWidth &&
       itemRect.left >= submenuRect.width
     ) {
-      submenu.style.left = 'auto';
-      submenu.style.right = 'calc(100% - 4px)';
       opensLeft = true;
     } else if (
       this._options.align === 'right' &&
       itemRect.left - submenuRect.width < 0 &&
       viewportWidth - itemRect.right >= submenuRect.width
     ) {
-      submenu.style.right = 'auto';
-      submenu.style.left = 'calc(100% - 4px)';
       opensLeft = false;
     }
-    if (itemRect.top + submenuRect.height > viewportHeight) {
-      submenu.style.top = Math.min(0, viewportHeight - itemRect.top - submenuRect.height - 4) + 'px';
+    if (this._options.inline) {
+      submenu.style.left = opensLeft ? 'auto' : 'calc(100% - 4px)';
+      submenu.style.right = opensLeft ? 'calc(100% - 4px)' : 'auto';
+      if (itemRect.top + submenuRect.height > viewportHeight) {
+        submenu.style.top = Math.min(0, viewportHeight - itemRect.top - submenuRect.height - 4) + 'px';
+      }
+    } else {
+      var left = opensLeft ? itemRect.left + 5 - submenuRect.width : itemRect.right - 5;
+      submenu.style.left = Math.max(0, Math.min(left, viewportWidth - submenuRect.width)) + 'px';
+      submenu.style.top = Math.max(0, Math.min(itemRect.top - 3, viewportHeight - submenuRect.height)) + 'px';
+      if (list) this._alignChildren(list);
     }
     item.target.classList.toggle('fui-menu-item-submenu-left', opensLeft);
   };
@@ -690,9 +764,16 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
       event.preventDefault();
       if (this._options.inline) {
         this._closeSubmenus();
-        this._activeItem = null;
+        this._clearActiveItem();
       } else {
+        //2026.12.17 by codex, Restore the trigger only if Escape dismissed a focused popup and Hide did not move focus.
+        var trigger = this._triggerElement;
+        var focused = trigger && this.hostElement.contains(document.activeElement);
         this.hide(event);
+        if (focused && trigger === this._triggerElement && !this._visible &&
+            (document.activeElement === document.body || this.hostElement.contains(document.activeElement))) {
+          trigger.focus({ preventScroll: true });
+        }
       }
     }
   };
@@ -703,6 +784,10 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     if (item.submenuElement) {
       this._openSubmenu(item);
       return true;
+    }
+    //2026.12.17 by codex, Give a newly opened dialog a visible return target before the menu is hidden.
+    if (!this._options.inline && this._triggerElement && this.hostElement.contains(document.activeElement)) {
+      this._triggerElement.focus({ preventScroll: true });
     }
     callback = typeof item.onclick === 'function' ? item.onclick : item.onClick;
     if (typeof callback === 'function') callback.call(item.target, item);
@@ -735,13 +820,24 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     var viewportRight = pageLeft + document.documentElement.clientWidth;
     var viewportBottom = pageTop + document.documentElement.clientHeight;
     var rect;
-    host.style.left = Math.round(menuNumber(left, 0)) + 'px';
-    host.style.top = Math.round(menuNumber(top, 0)) + 'px';
+    var available = viewportBottom - pageTop;
+    var trigger = this._triggerElement && this._triggerElement.getBoundingClientRect();
+    if (trigger) available = Math.min(available, Math.max(trigger.top, available - trigger.bottom));
+    //2026.12.18 by codex, Reserve the frame's 3px top and bottom insets before measuring the popup.
+    this.listElement.style.maxHeight = Math.max(0, Math.floor(available) - 6) + 'px';
+    //2026.12.18 by codex, Measure at the viewport origin so the provisional position cannot enlarge the page.
+    host.style.left = pageLeft + 'px';
+    host.style.top = pageTop + 'px';
+    host.hidden = false;
     rect = host.getBoundingClientRect();
-    left = Math.max(pageLeft, Math.min(menuNumber(left, 0), viewportRight - rect.width));
+    if (trigger && trigger.bottom + pageTop + rect.height > viewportBottom && trigger.top >= rect.height) {
+      top = trigger.top + pageTop - rect.height;
+    }
+    left = Math.max(pageLeft, Math.min(menuNumber(left, 0), Math.floor(viewportRight - rect.width)));
     top = Math.max(pageTop, Math.min(menuNumber(top, 0), viewportBottom - rect.height));
     host.style.left = Math.round(left) + 'px';
     host.style.top = Math.round(top) + 'px';
+    this._alignChildren(this.listElement);
   };
 
   FabMenu.prototype.show = function(position) {
@@ -753,15 +849,18 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     position = position || {};
     if (position.left != null) this._options.left = position.left;
     if (position.top != null) this._options.top = position.top;
-    this.hostElement.hidden = false;
     this.hostElement.style.visibility = 'hidden';
     menuZIndex = Math.max(menuZIndex + 1, menuNumber(this._options.zIndex, 110000));
     this.hostElement.style.zIndex = String(menuZIndex);
-    if (!this._options.inline) this._positionRoot(this._options.left, this._options.top);
+    if (this._options.inline) this.hostElement.hidden = false;
+    else {
+      this._positionRoot(this._options.left, this._options.top);
+      if (!wasVisible) this.listElement.scrollTop = 0;
+    }
     this.hostElement.style.visibility = '';
     this._visible = true;
     this._bindOpenEvents();
-    if (!this._options.inline) this.hostElement.focus();
+    if (!this._options.inline) this.hostElement.focus({ preventScroll: true });
     if (!wasVisible) this._fire('Show');
     return this;
   };
@@ -774,11 +873,10 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
       return this;
     }
     this._closeSubmenus();
-    if (this._activeItem && this._activeItem.target) {
-      this._activeItem.target.classList.remove('fui-menu-item-active');
-    }
-    this._activeItem = null;
+    this._clearActiveItem();
+    this.hostElement.classList.remove('fui-menu-pointer');
     this._pointerInside = false;
+    this._waitForPointerMove = false;
     this.hostElement.hidden = true;
     this._visible = false;
     this._unbindOpenEvents();
@@ -835,6 +933,7 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     if (!item) return this;
     item.text = parameter.text == null ? '' : String(parameter.text);
     if (item.textElement) item.textElement.textContent = item.text;
+    this._positionAutoWidth();
     return this;
   };
 
@@ -886,6 +985,7 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     var item = target && target.__fabuiMenuItem ? target.__fabuiMenuItem : target;
     if (!item) return this;
     item.disabled = true;
+    if (item === this._activeItem) this._clearActiveItem();
     this._closeItemSubmenu(item, true);
     if (item.target) {
       item.target.classList.add('fui-menu-item-disabled');
@@ -899,6 +999,7 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     if (!item) return this;
     item.hidden = false;
     if (item.target) item.target.hidden = false;
+    this._positionAutoWidth();
     return this;
   };
 
@@ -906,16 +1007,41 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     var item = target && target.__fabuiMenuItem ? target.__fabuiMenuItem : target;
     if (!item) return this;
     item.hidden = true;
+    if (item === this._activeItem) this._clearActiveItem();
     this._closeItemSubmenu(item, true);
     if (item.target) item.target.hidden = true;
+    this._positionAutoWidth();
     return this;
+  };
+
+  FabMenu.prototype._positionAutoWidth = function() {
+    if (this._visible && !this._options.inline) {
+      this._positionRoot(this._options.left, this._options.top);
+    }
+  };
+
+  FabMenu.prototype._applyWidth = function() {
+    var style = this.hostElement.style;
+    var width = this._options.width;
+    var sized = width != null || this._options.minWidth !== FabMenu.defaults.minWidth;
+    this._autoWidth = autoMenuWidth(width, this._originalWidth) && (!this._options.inline || width === 'auto');
+    this.hostElement.classList.toggle('fui-menu-auto', this._autoWidth);
+    this.hostElement.classList.toggle('fui-menu-sized', sized);
+    style.minWidth = this._options.minWidth + 'px';
+    if (this._options.fit && this._options.inline && this.hostElement.parentElement) {
+      style.width = '100%';
+    } else if (this._autoWidth && (width === 'auto' || this._originalWidth === 'auto')) {
+      style.width = 'max-content';
+    } else if (width != null && width !== '') {
+      style.width = isFinite(width) ? Math.max(0, Number(width)) + 'px' : String(width);
+    }
   };
 
   FabMenu.prototype.resize = function(target) {
     var element = resolveMenuElement(target) || this.hostElement;
     if (!element) return this;
     if (element === this.hostElement) {
-      element.style.minWidth = this._options.minWidth + 'px';
+      this._applyWidth();
       if (this._visible && !this._options.inline) {
         this._positionRoot(this._options.left, this._options.top);
       }
@@ -999,7 +1125,8 @@ export function createMenuFactory(Control, registerControl, unregisterControl) {
     left: 0,
     top: 0,
     align: 'left',
-    minWidth: 120,
+    width: null,
+    minWidth: 150,
     itemHeight: 32,
     duration: 100,
     hideOnUnhover: true,

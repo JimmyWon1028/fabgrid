@@ -112,6 +112,8 @@ export function createColorEditBoxFactory(TextBox, editorDefinitions) {
       }
     });
     this._textbox = new TextBox(source, textOptions);
+    this._options.readonly = this._textbox.options().readonly;
+    this._options.disabled = this._textbox.options().disabled;
     this._editor = this._textbox.textbox();
     if (editorDefinition && editorDefinition.className) {
       editorDefinition.className.split(/\s+/).forEach(function(className) {
@@ -166,13 +168,15 @@ export function createColorEditBoxFactory(TextBox, editorDefinitions) {
   };
 
   ColorEditBox.prototype._syncColor = function() {
-    var normalized = this._normalizeColor(this.getValue());
+    var value = this.getValue();
+    var normalized = this._normalizeColor(value);
+    this._options.value = value;
     if (this._trigger) {
       this._trigger.style.setProperty('--fui-colorbox-value', normalized || 'transparent');
     }
     this._editor.style.setProperty('--fui-colorbox-value', normalized || 'transparent');
     this._editor.style.setProperty('--fg-editor-color', normalized || 'transparent');
-    this._colorPopup.setValue(this.getValue());
+    this._colorPopup.setValue(value);
   };
 
   ColorEditBox.prototype._invoke = function(name) {
@@ -232,6 +236,16 @@ export function createColorEditBoxFactory(TextBox, editorDefinitions) {
     return this;
   };
 
+  //2026.12.18 by codex, Palette buttons are rebuilt when opening the panel or changing the locale.
+  ColorEditBox.prototype._setPopupOptions = function(options) {
+    this._colorPopup.setOptions(options);
+    if (this._options.focusable === false) {
+      this._panel.querySelectorAll('.fui-colorbox-swatch').forEach(function(swatch) {
+        swatch.tabIndex = -1;
+      });
+    }
+  };
+
   ColorEditBox.prototype.setLocale = function(locale, messages) {
     var name = String(locale || 'en').trim().replace(/_/g, '-');
     var pack;
@@ -244,7 +258,7 @@ export function createColorEditBoxFactory(TextBox, editorDefinitions) {
       this._trigger.title = this._options.openColorText;
       this._trigger.setAttribute('aria-label', this._options.openColorText);
     }
-    this._colorPopup.setOptions({
+    this._setPopupOptions({
       ariaLabel: this._options.openColorText,
       clearText: this._options.clearColorText
     });
@@ -258,7 +272,7 @@ export function createColorEditBoxFactory(TextBox, editorDefinitions) {
 
   ColorEditBox.prototype.showPanel = function() {
     if (this._options.disabled || this._options.readonly) return this;
-    this._colorPopup.setOptions({
+    this._setPopupOptions({
       anchor: this._shell,
       openClassHost: this._shell,
       panelWidth: this._options.panelWidth,

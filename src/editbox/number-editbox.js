@@ -178,6 +178,7 @@ export function createNumberBoxFactory(TextBox, editorDefinitions) {
       onChange: null
     });
     this._textbox = new TextBox(this._source, textBoxOptions);
+    if (textBoxOptions.clearButton) this._textbox._onClearButton = this.clear.bind(this);
     this._editor = this._textbox.textbox();
     if (editorDefinition && editorDefinition.className) {
       editorDefinition.className.split(/\s+/).forEach(function(className) {
@@ -331,8 +332,10 @@ export function createNumberBoxFactory(TextBox, editorDefinitions) {
     current = current === '' ? 0 : Number(current);
     if (editorDefinition && typeof editorDefinition.getSpinValue === 'function') {
       this.setValue(editorDefinition.getSpinValue(current, direction, this._options));
-      this._editor.focus();
-      this._editor.select();
+      if (this._options.focusable !== false) {
+        this._editor.focus();
+        this._editor.select();
+      }
       return this;
     }
     precision = this._options.precision;
@@ -345,8 +348,10 @@ export function createNumberBoxFactory(TextBox, editorDefinitions) {
     nextValue = current + (direction < 0 ? -1 : 1) * this._options.increment;
     nextValue = Number(nextValue.toFixed(precision));
     this.setValue(nextValue);
-    this._editor.focus();
-    this._editor.select();
+    if (this._options.focusable !== false) {
+      this._editor.focus();
+      this._editor.select();
+    }
     return this;
   };
 
@@ -370,9 +375,11 @@ export function createNumberBoxFactory(TextBox, editorDefinitions) {
     var text;
     var number;
     this._sanitizeEditingText();
+    this._textbox._updateClearButton();
     text = this._stripFormatting(this._editor.value);
     number = editorDefinition && typeof editorDefinition.parse === 'function' ? editorDefinition.parse(text, this._options) : parseFloat(text);
     this._source.value = number != null && isFinite(number) ? String(number) : '';
+    this._options.value = this._source.value;
     this._updateSpinnerState();
   };
 
@@ -397,7 +404,10 @@ export function createNumberBoxFactory(TextBox, editorDefinitions) {
       if (result !== text) {
         this._editor.value = result;
         if (this._editor.setSelectionRange) {
-          selectionStart = Math.min(selectionStart, result.length);
+          //2026.12.17 by codex, Keep trailing input after the last digit when grouping adds separators.
+          selectionStart = selectionStart === text.length && groupSeparator && result.indexOf(groupSeparator) >= 0
+            ? result.length
+            : Math.min(selectionStart, result.length);
           this._editor.setSelectionRange(selectionStart, selectionStart);
         }
       }

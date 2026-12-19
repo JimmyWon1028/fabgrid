@@ -1,4 +1,4 @@
-import { installFabGridComboGridEditor } from './fabgrid-combogrid-editor.js?v=20261030-combogrid-clear-state-v4';
+import { installFabGridComboGridEditor } from './fabgrid-combogrid-editor.js?v=20261218-combogrid-scroll-v1';
 import {
   createDictionary,
   createRemoteRequest,
@@ -13,7 +13,7 @@ import {
   setByBinding
 } from './fabgrid-data.js?v=20261214-search-perf-v1';
 import { installFabGridExport } from './fabgrid-export.js?v=20261214-search-perf-v1';
-import { installFabGridDrag } from './fabgrid-drag.js?v=20260804-grid-event-layout-v2';
+import { installFabGridDrag } from './fabgrid-drag.js?v=20261217-css-isolation-v1';
 import { installFabGridTree } from './fabgrid-tree.js?v=20260804-grid-column-rollback-v4';
 import {
   applyMask,
@@ -26,17 +26,17 @@ import {
   isMaskAutoUnmask,
   isMaskCharAllowed,
   isMaskValueIncludingLiterals
-} from './fabgrid-editor.js';
-import { isPromiseLike, normalizeValidationResult } from './fabgrid-editor.js';
+} from './fabgrid-editor.js?v=20261217-unmask-v2';
+import { isPromiseLike, normalizeValidationResult } from './fabgrid-editor.js?v=20261217-unmask-v2';
 import { installFabGridView } from './fabgrid-view.js?v=20261214-auto-center-v1';
 import { installFabGridFilterUi } from './fabgrid-filter-ui.js?v=20261030-combogrid-cell-v2';
-import { installFabGridSelection } from './fabgrid-selection.js?v=20261127-auto-row-heights-v1';
-import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261202-right-frozen-layout-v1';
+import { installFabGridSelection } from './fabgrid-selection.js?v=20261217-unmask-v2';
+import { installFabGridEditorRuntime } from './fabgrid-editor-runtime.js?v=20261217-unmask-v2';
 import { CellType, GroupRow, Row, createGridPanel } from './fabgrid-types.js?v=20261214-grid-panel-v1';
 import { Control, registerControl, unregisterControl } from '../core/control.js?v=20260716-control-events-v3';
-import { DatePopup } from '../editbox/date-popup.js?v=20260725-remove-mono-variants-v1';
+import { DatePopup } from '../editbox/date-popup.js?v=20261218-lunar-v1';
 import { ColorPopup } from '../editbox/color-popup.js?v=20260729-color-palette-layout-v2';
-import { ComboPopup } from '../editbox/combo-popup.js?v=20261001-combo-hotkeys-v2';
+import { ComboPopup } from '../editbox/combo-popup.js?v=20261218-combo-scroll-v1';
 import { normalizeEditorIconDescriptors } from '../editbox/editor-icons.js?v=20260718-editor-icons-v1';
 
 export function resolveFabGridRequestCredentials(credentials, getGlobalConfig) {
@@ -1226,6 +1226,10 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     }
     if (this.editorTrigger) {
       this.editorTrigger.setAttribute('aria-label', this.getEditorTriggerLabel());
+    }
+    if (this._editorTextClear) {
+      this._editorTextClear.title = this.getText('filter.clear');
+      this._editorTextClear.setAttribute('aria-label', this._editorTextClear.title);
     }
     if (this.editorSpinnerIncrease && this.editorConfig) {
       var spinnerOptions = this.editorConfig.options || {};
@@ -2876,13 +2880,13 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     }
     config = getColumnEditorConfig(column);
     if (config && isDateLikeEditorType(config.type)) {
-      return normalizeIconConfigs([{ iconCls: 'icon-datebox', builtin: 'date' }]);
+      return normalizeIconConfigs([{ iconCls: 'icon-datebox fui-datebox-trigger', builtin: 'date' }]);
     }
     if (config && config.type === 'combo') {
-      return normalizeIconConfigs([{ iconCls: 'fg-editor-trigger-combobox', builtin: 'combo' }]);
+      return normalizeIconConfigs([{ iconCls: 'fg-editor-trigger-combobox fui-combobox-arrow', builtin: 'combo' }]);
     }
     if (config && config.type === 'color') {
-      return normalizeIconConfigs([{ iconCls: 'fg-editor-trigger-color', builtin: 'color' }]);
+      return normalizeIconConfigs([{ iconCls: 'fg-editor-trigger-color fui-combobox-arrow', builtin: 'color' }]);
     }
     return [];
   }
@@ -3201,6 +3205,19 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
       return formatMaskText(text, { mask: mask });
     }
     return sanitizeYearMonthEditorText(text);
+  }
+
+  //2026.12.17 by codex, Match implicit editor masks without truncating invalid drafts or extra time segments.
+  function getUnmaskedEditorValue(value, column) {
+    if (!column || column.autoUnmask !== true || column.mask || value == null || value === '') return value;
+    var type = getColumnEditorConfig(column).type;
+    if (type === 'time' && editorDefinitions.time && /^\d{2}:?\d{2}$/.test(value)) {
+      var options = getMaskOptions(column, getEditorMask(column));
+      return editorDefinitions.time.isValid(value, options) ? editorDefinitions.time.getDataValue(value, options) : value;
+    }
+    if (type !== 'date') return value;
+    var date = parseDateValue(value);
+    return date ? formatDateDigits(date) : value;
   }
 
   function getDateboxDataValue(value, config, edit) {
@@ -4654,6 +4671,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     trimText: trimText
   });
   installFabGridSelection(FabGrid, {
+    getUnmaskedEditorValue: getUnmaskedEditorValue,
     DEFAULT_OPTIONS: DEFAULT_OPTIONS,
     clamp: clamp,
     closest: closest,
@@ -4697,6 +4715,7 @@ export function createFabGridFactory(editorDefinitions, getGlobalConfig) {
     getComboboxItemValue: getComboboxItemValue,
     getComboboxTextByValue: getComboboxTextByValue,
     getDateboxDataValue: getDateboxDataValue,
+    getUnmaskedEditorValue: getUnmaskedEditorValue,
     getEditorIconConfigWidth: getEditorIconConfigWidth,
     getEditorIconConfigs: getEditorIconConfigs,
     getEditorMask: getEditorMask,

@@ -1,5 +1,13 @@
 :root .fui-switchbutton,
-:root .fui-switchbutton * {
+:root .fui-switchbutton :where(
+  .fui-switchbutton-control,
+  .fui-switchbutton-input,
+  .fui-switchbutton-inner,
+  .fui-switchbutton-handle,
+  .fui-switchbutton-on,
+  .fui-switchbutton-off,
+  .fui-switchbutton-label
+) {
   box-sizing: border-box;
 }
 

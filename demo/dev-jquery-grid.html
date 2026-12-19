@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>FabGrid jQuery Dev Demo</title>
-    <link rel="stylesheet" href="../src/fabui.css?v=20260722-filter-icon-clear-v1" />
+    <link rel="stylesheet" href="../src/fabui.css?v=20261217-css-isolation-v1" />
   <script src="./js/theme-loader.js?v=20260731-tree-icons-v1"></script>
     <link
       rel="stylesheet"
@@ -70,14 +70,14 @@
     <script src="./js/grid-locales.js?v=20260721-initial-filter-rules-v1"></script>
     <script src="./js/grid-query.js?v=20260722-remote-op-symbol-v1"></script>
     <script type="module">
-      import fabui from "../src/fabui.js?v=20261202-audit-fixes-v1";
+      import fabui from "../src/fabui.js?v=20261217-css-isolation-v1";
       import { createFabGridJQuery } from "../packages/fabgrid-jquery/src/fabgrid-jquery.js?v=20261202-audit-fixes-v1";
 
       window.fabui = fabui;
       createFabGridJQuery(window.jQuery, fabui);
       await import("./js/grid-jquery.js?v=20261214-demo-min-v1");
       window.FABUI_DEMO_LOCALE_BASE_URL = "../src/locales/";
-      await import("./js/grid.js?v=20261214-demo-min-v1");
+      await import("./js/grid.js?v=20261217-css-isolation-v1");
     </script>
     <script type="module" src="./js/dev-controls.js?v=20260721-initial-filter-rules-v1"></script>
 </body>

@@ -76,6 +76,8 @@ function findTabsTheme(element) {
 export function createTabsFactory(Control, registerControl, unregisterControl) {
   'use strict';
 
+  //2026.12.16 by codex, A native drag has one source. Only explicitly matching groups share it.
+  var activeDrag = null;
   var defaults = {
     width: 'auto',
     height: 'auto',
@@ -88,11 +90,12 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     pill: false,
     justified: false,
     draggable: false,
+    dragGroup: null,
     tabPosition: 'top',
     toolPosition: 'right',
     headerWidth: 150,
     tabWidth: 'auto',
-    tabHeight: 28,
+    tabHeight: 32,
     selected: 0,
     locale: 'en',
     theme: 'inherit',
@@ -109,7 +112,15 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     onUpdate: null,
     onLoad: null,
     onContextMenu: null,
-    onReorder: null
+    onReorder: null,
+    onBeforeDrag: null,
+    onDragStart: null,
+    onDragOver: null,
+    onBeforeDrop: null,
+    onDrop: null,
+    onDragCancel: null,
+    onDragEnd: null,
+    onDblClick: null
   };
   var localePacks = {
     en: {
@@ -189,7 +200,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     return value && value.nodeType === 1;
   }
 
-  function Tabs(element, options) {
+  function Tabs(element, options, panelOptions, transferPanel) {
     var children;
     var configuredTabs;
     var i;
@@ -201,6 +212,8 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     if (this.element.__fabuiTabs) return this.element.__fabuiTabs;
     Control.call(this);
     this.hostElement = this.element;
+    this._transferPanel = transferPanel;
+    this._nextPanelId = 0;
     this._listeners = {};
     this._tabs = [];
     this._selectedIndex = -1;
@@ -219,7 +232,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     children = Array.prototype.slice.call(this.element.children);
     this._build();
     for (i = 0; i < children.length; i += 1) {
-      this._appendExistingPanel(children[i]);
+      this._appendExistingPanel(children[i], panelOptions && panelOptions[i]);
     }
     configuredTabs = Array.isArray(this._options.tabs) ? this._options.tabs : [];
     for (i = 0; i < configuredTabs.length; i += 1) {
@@ -227,7 +240,10 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     }
     this._renderTools();
     this._applyOptions();
-    if (this._tabs.length) this.select(this._options.selected, true);
+    if (this._tabs.length) {
+      var initial = this._tabs[this._resolveIndex(this._options.selected)];
+      this.select(initial && initial.options.hidden ? this._findEnabled(-1, 1) : this._options.selected, true);
+    }
     this.element.__fabuiTabs = this;
     registerControl(this.element, this);
     this.setTheme(this._options.theme);
@@ -378,30 +394,51 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     this._onTabPointerUp = function() {
       self._dragBlocked = false;
     };
+    this._onTabDblClick = function(event) {
+      var tab = event.target.closest('.fui-tabs-tab');
+      if (!tab || !self.list.contains(tab) || tab.disabled || tab.hidden ||
+          event.target.closest('.fui-tabs-close, .fui-tabs-panel-tool')) return;
+      var index = Number(tab.getAttribute('data-index'));
+      var record = self._tabs[index];
+      if (!record) return;
+      var detail = { tabs: self, panel: record.panel, title: record.options.title, index: index, originalEvent: event };
+      self._invoke('onDblClick', detail);
+      self._emit('dblclick', detail);
+    };
     this._onTabDragStart = function(event) {
       var title = event.target.closest('.fui-tabs-title');
       var tab = title && title.closest('.fui-tabs-tab');
-      var index;
-      if (
-        !self._isHorizontalDragEnabled() ||
-        self._dragBlocked ||
-        !title ||
-        !tab ||
-        !self.list.contains(tab)
-      ) {
+      var index = tab && Number(tab.getAttribute('data-index'));
+      var record = self._tabs[index];
+      if (!tab || !self.list.contains(tab) || self._dragBlocked || !self._isHorizontalDragEnabled() ||
+          !self._canDrag(record)) {
         event.preventDefault();
         return;
       }
-      index = Number(tab.getAttribute('data-index'));
-      if (!self._tabs[index] || self._tabs[index].options.disabled) {
+      if (activeDrag) activeDrag.source._endDrag(event, true);
+      var state = { source: self, record: record, fromIndex: index, tab: tab, target: null, drop: null };
+      var detail = dragDetail(state, event);
+      if (!self._dragEvent('BeforeDrag', detail) || !self._canDrag(record) || self._tabs[index] !== record) {
         event.preventDefault();
         return;
       }
-      self._dragState = {
-        fromIndex: index,
-        dropIndex: index,
-        tab: tab
+      activeDrag = self._dragState = state;
+      //2026.12.16 by codex, Release the drag even if the browser never delivers dragend to the handle.
+      state.cancel = function(e) {
+        if (activeDrag !== state || state.accepted) return;
+        if (e.type === 'keydown') {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        if (e.type === 'dragleave' && (e.relatedTarget ||
+            (e.clientX > 0 && e.clientX < window.innerWidth &&
+             e.clientY > 0 && e.clientY < window.innerHeight))) return;
+        self._endDrag(e, true);
       };
+      self.addEventListener(window, 'blur', state.cancel);
+      self.addEventListener(document, 'keydown', state.cancel, true);
+      self.addEventListener(document, 'dragleave', state.cancel, true);
       tab.classList.add('fui-tabs-tab-dragging');
       self.element.classList.add('fui-tabs-dragging');
       if (event.dataTransfer) {
@@ -416,59 +453,96 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
           );
         }
       }
+      self._dragEvent('DragStart', detail);
     };
-    this._onTabDragOver = function(event) {
-      var state = self._dragState;
-      var target;
-      var targetIndex;
-      var insertIndex;
-      var dropSide;
-      var viewportRect;
-      if (!state || !self._isHorizontalDragEnabled()) return;
+    this._onTabDragEnter = function(event) {
+      var state = activeDrag;
+      //2026.12.16 by codex, Chrome can release on entry before sending dragover to the new strip.
+      if (!state || state.source === self || !self._resolveDrop(state, event)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-      target = event.target.closest('.fui-tabs-tab');
-      self._clearDropIndicators();
-      if (target === state.tab) {
-        state.dropIndex = state.fromIndex;
-        return;
+    };
+    this._onTabDragOver = function(event) {
+      var state = activeDrag;
+      if (!state) return;
+      clearDestination(state);
+      var drop = self._resolveDrop(state, event);
+      if (!drop || activeDrag !== state || self._destroyed) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      state.target = self;
+      state.drop = drop;
+      var target = drop.targetIndex < 0 ? null : self._tabs[drop.targetIndex].tab;
+      var dropSide = drop.position;
+      if (!target) {
+        var visible = self._tabs.filter(function(item) {
+          return !item.options.hidden && (self._options.dragGroup || !item.options.disabled);
+        });
+        if (visible.length) target = visible[dropSide === 'before' ? 0 : visible.length - 1].tab;
+        if (dropSide === 'append') dropSide = 'after';
       }
-      if (target && self.list.contains(target)) {
-        targetIndex = Number(target.getAttribute('data-index'));
-        insertIndex = resolveTabDropIndex(state.fromIndex, targetIndex, self._tabs.length);
-        dropSide = resolveTabDropSide(state.fromIndex, targetIndex);
-        if (dropSide) target.classList.add('fui-tabs-drop-' + dropSide);
-      } else {
-        insertIndex = event.clientX < self.list.getBoundingClientRect().left ?
-          0 :
-          self._tabs.length;
-        if (insertIndex > state.fromIndex) insertIndex -= 1;
-        insertIndex = Math.max(0, Math.min(self._tabs.length - 1, insertIndex));
-      }
-      state.dropIndex = insertIndex;
-      viewportRect = self.viewport.getBoundingClientRect();
+      if (target) target.classList.add('fui-tabs-drop-' + dropSide);
+      else self.element.classList.add('fui-tabs-drop-empty');
+      var viewportRect = self.viewport.getBoundingClientRect();
       if (event.clientX < viewportRect.left + 24) self.viewport.scrollLeft -= 18;
       else if (event.clientX > viewportRect.right - 24) self.viewport.scrollLeft += 18;
     };
     this._onTabDrop = function(event) {
-      var state = self._dragState;
-      if (!state) return;
-      event.preventDefault();
-      self._moveTab(state.fromIndex, state.dropIndex);
-      self._clearTabDrag();
+      var state = activeDrag;
+      if (!state || state.accepted) return;
+      var accepted = false;
+      try {
+        var drop = self._resolveDrop(state, event);
+        if (!drop || activeDrag !== state || self._destroyed) return;
+        event.preventDefault();
+        var detail = assign({}, drop, { originalEvent: event });
+        state.target = self;
+        state.drop = detail;
+        if (!self._acceptsDrag(state) || !self._dragEvent('BeforeDrop', detail) || activeDrag !== state) return;
+        if (detail.move !== false) {
+          if (!self._acceptsDrag(state)) return;
+          detail.moved = state.source === self ?
+            self._moveTab(state.fromIndex, detail.toIndex) : self._receiveTab(state, detail.toIndex);
+          if (!detail.moved) return;
+        }
+        accepted = true;
+        state.accepted = true;
+        self._dragEvent('Drop', detail);
+      } finally {
+        if (activeDrag === state) state.source._endDrag(event, !accepted);
+      }
     };
-    this._onTabDragEnd = function() {
-      self._clearTabDrag();
+    this._onTabDragEnd = function(event) {
+      if (self._dragState) self._endDrag(event, true);
+    };
+    this._onTabDragLeave = function(event) {
+      if (!activeDrag || activeDrag.target !== self) return;
+      var zone = self._tabs.length ? self.header : self.element;
+      if (!event.relatedTarget || !zone.contains(event.relatedTarget)) clearDestination(activeDrag);
+    };
+    this._onDragOutsideList = function(event) {
+      if (!activeDrag || !self._options.dragGroup || self.list.contains(event.target) ||
+          event.target.closest('.fui-tabs') !== self.element) return;
+      if (self._tabs.length && !self.header.contains(event.target)) return;
+      if (event.type === 'dragenter') self._onTabDragEnter(event);
+      else if (event.type === 'dragover') self._onTabDragOver(event);
+      else self._onTabDrop(event);
     };
     this._onPrevious = function() { self.scrollBy(Math.abs(Number(self._options.scrollIncrement) || 100)); };
     this._onNext = function() { self.scrollBy(-Math.abs(Number(self._options.scrollIncrement) || 100)); };
     this._onTabScroll = function() { self._syncOverflow(); };
     this._onResize = function() { self.resize(); };
     this.addEventListener(this.list, 'click', this._onTabClick);
+    this.addEventListener(this.list, 'dblclick', this._onTabDblClick);
+    this.addEventListener(this.element, 'dragenter', this._onDragOutsideList);
+    this.addEventListener(this.element, 'dragover', this._onDragOutsideList);
+    this.addEventListener(this.element, 'drop', this._onDragOutsideList);
+    this.addEventListener(this.element, 'dragleave', this._onTabDragLeave);
     this.addEventListener(this.list, 'pointerdown', this._onTabPointerDown);
     this.addEventListener(this.list, 'pointerup', this._onTabPointerUp);
     this.addEventListener(this.list, 'pointercancel', this._onTabPointerUp);
     this.addEventListener(this.list, 'dragstart', this._onTabDragStart);
+    this.addEventListener(this.list, 'dragenter', this._onTabDragEnter);
     this.addEventListener(this.list, 'dragover', this._onTabDragOver);
     this.addEventListener(this.list, 'drop', this._onTabDrop);
     this.addEventListener(this.list, 'dragend', this._onTabDragEnd);
@@ -480,16 +554,21 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     this.addEventListener(window, 'resize', this._onResize);
   };
 
-  Tabs.prototype._appendExistingPanel = function(panel) {
+  Tabs.prototype._appendExistingPanel = function(panel, config) {
     var options = {
       title: panel.getAttribute('title') || panel.getAttribute('data-title') || 'Tab ' + (this._tabs.length + 1),
       closable: readBoolean(panel, 'data-closable', readBoolean(panel, 'closable', false)),
+      draggable: readBoolean(panel, 'data-draggable', true),
+      tooltip: panel.getAttribute('data-tooltip') || '',
+      hidden: readBoolean(panel, 'data-hidden', panel.hidden),
+      pinned: readBoolean(panel, 'data-pinned', readBoolean(panel, 'pinned', false)),
       disabled: readBoolean(panel, 'data-disabled', readBoolean(panel, 'disabled', false)),
       iconCls: panel.getAttribute('data-icon-cls') || panel.getAttribute('iconCls') || '',
       selected: readBoolean(panel, 'data-selected', readBoolean(panel, 'selected', false)),
       href: panel.getAttribute('data-href') || panel.getAttribute('href') || '',
       tools: panel.getAttribute('data-tools') || panel.getAttribute('tools') || null
     };
+    if (config) assign(options, config);
     panel.removeAttribute('title');
     this._createRecord(panel, options);
     if (options.selected) this._options.selected = this._tabs.length - 1;
@@ -497,10 +576,14 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
 
   Tabs.prototype._createRecord = function(panel, options) {
     var insertIndex;
-    var record = { panel: panel, options: assign({
+    var record = { panel: panel, owner: this, options: assign({
       title: this._getText('untitled'),
       closable: false,
       disabled: false,
+      hidden: false,
+      pinned: false,
+      draggable: true,
+      tooltip: '',
       iconCls: '',
       selected: false,
       tabWidth: null,
@@ -513,11 +596,12 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     panel.classList.add('fui-tabs-panel');
     panel.setAttribute('role', 'tabpanel');
     panel.hidden = true;
-    this.panels.appendChild(panel);
     insertIndex = Number(record.options.index);
     if (!isFinite(insertIndex) || insertIndex < 0 || insertIndex > this._tabs.length) {
       insertIndex = this._tabs.length;
     }
+    while (this._tabs[insertIndex] && this._tabs[insertIndex].options.pinned) insertIndex += 1;
+    this.panels.insertBefore(panel, this.panels.children[insertIndex] || null);
     if (insertIndex <= this._selectedIndex) this._selectedIndex += 1;
     this._tabs.splice(insertIndex, 0, record);
     this._renderRecord(record, insertIndex);
@@ -531,6 +615,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     var title;
     var titleText;
     var close;
+    if (this._dragState && this._dragState.record === record) this._clearTabDrag();
     tab.type = 'button';
     tab.className = 'fui-tabs-tab';
     tab.setAttribute('role', 'tab');
@@ -545,7 +630,10 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     title.className = 'fui-tabs-title';
     title.innerHTML = record.options.title == null ? '' : String(record.options.title);
     titleText = title.textContent == null ? '' : title.textContent.trim();
-    title.draggable = this._isHorizontalDragEnabled() && !record.options.disabled;
+    tab.hidden = Boolean(record.options.hidden);
+    title.draggable = this._isHorizontalDragEnabled() && this._canDrag(record);
+    if (record.options.tooltip) tab.title = String(record.options.tooltip);
+    else tab.removeAttribute('title');
     tab.appendChild(title);
     record.panelTools = this._resolveTools(record.options.tools);
     record.panelTools.forEach(function(tool, toolIndex) {
@@ -569,11 +657,17 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     tab.draggable = false;
     tab.classList.toggle('fui-tabs-disabled', Boolean(record.options.disabled));
     tab.style.width = cssSize(record.options.tabWidth != null ? record.options.tabWidth : this._options.tabWidth);
-    tab.style.height = cssSize(this._options.tabHeight);
-    tab.style.lineHeight = cssSize(this._options.tabHeight);
     tab.setAttribute('data-index', index);
     tab.id = this._getId() + '-tab-' + index;
-    record.panel.id = record.panel.id || this._getId() + '-panel-' + index;
+    if (!record.panel.id) {
+      //2026.12.16 by codex, A transferred panel keeps its id in the other group.
+      var suffix = Math.max(index, this._nextPanelId);
+      var prefix = this._getId() + '-panel-';
+      while (document.getElementById(prefix + suffix) ||
+          this._tabs.some(function(item) { return item.panel.id === prefix + suffix; })) suffix++;
+      record.panel.id = prefix + suffix;
+      this._nextPanelId = suffix + 1;
+    }
     tab.setAttribute('aria-controls', record.panel.id);
     record.panel.setAttribute('aria-labelledby', tab.id);
     if (!record.tab) this.list.insertBefore(tab, this.list.children[index] || null);
@@ -634,6 +728,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     );
     this.element.classList.remove('fui-tabs-top', 'fui-tabs-bottom', 'fui-tabs-left', 'fui-tabs-right');
     this.element.classList.add('fui-tabs-' + position);
+    this.element.style.setProperty('--fui-tabs-tab-height', cssSize(this._options.tabHeight));
     this.header.classList.remove(
       'fui-tabs-tool-left',
       'fui-tabs-tool-right',
@@ -691,7 +786,162 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
       (this._options.tabPosition === 'top' || this._options.tabPosition === 'bottom');
   };
 
+  function dragDetail(state, event) {
+    return {
+      sourceTabs: state.source, sourcePanel: state.record.panel, sourceIndex: state.fromIndex,
+      title: state.record.options.title, targetTabs: null, targetPanel: null, targetIndex: -1,
+      insertIndex: -1, toIndex: -1, position: null, originalEvent: event,
+      move: true, moved: false, cancel: false
+    };
+  }
+
+  function clearDestination(state) {
+    if (state.target) state.target._clearDropIndicators();
+    state.target = null;
+    state.drop = null;
+    state.rejected = null;
+  }
+
+  function sameDropPosition(previous, current) {
+    return previous && previous.targetTabs === current.targetTabs &&
+      previous.targetPanel === current.targetPanel && previous.targetIndex === current.targetIndex &&
+      previous.position === current.position && previous.insertIndex === current.insertIndex;
+  }
+
+  Tabs.prototype._dragEvent = function(name, detail) {
+    if (this._invoke('on' + name, detail) === false) detail.cancel = true;
+    (this._listeners[name.toLowerCase()] || []).slice().forEach(function(listener) {
+      if (listener.call(this, detail) === false) detail.cancel = true;
+    }, this);
+    return !detail.cancel;
+  };
+
+  Tabs.prototype._canDrag = function(record) {
+    return !this._destroyed && record &&
+      !record.options.hidden && !record.options.disabled && !record.options.pinned &&
+      record.options.draggable !== false;
+  };
+
+  Tabs.prototype._acceptsDrag = function(state) {
+    var source = state.source;
+    var group = this._options.dragGroup;
+    return !this._destroyed && this._isHorizontalDragEnabled() && source._isHorizontalDragEnabled() &&
+      source._canDrag(state.record) &&
+      source._tabs[state.fromIndex] === state.record && !state.record.panel.contains(this.element) &&
+      (source === this || (typeof group === 'string' && group.trim() && group === source._options.dragGroup));
+  };
+
+  Tabs.prototype._resolveDrop = function(state, event) {
+    var detail = this._acceptsDrag(state) ? this._dropPosition(state, event) : null;
+    if (!detail) {
+      if (event.type === 'drop') clearDestination(state);
+      return null;
+    }
+    if (event.type === 'dragenter') return detail;
+    if (event.type === 'drop') {
+      //2026.12.16 by codex, Reuse the last decision only for the exact slot under the pointer.
+      if (sameDropPosition(state.rejected, detail)) return null;
+      if (sameDropPosition(state.drop, detail)) return state.drop;
+      clearDestination(state);
+    }
+    if (!this._dragEvent('DragOver', detail)) {
+      state.rejected = detail;
+      return null;
+    }
+    return detail;
+  };
+
+  Tabs.prototype._dropPosition = function(state, event) {
+    var target = event.target.closest('.fui-tabs-tab');
+    var targetIndex = target && this.list.contains(target) ? Number(target.getAttribute('data-index')) : -1;
+    var record = this._tabs[targetIndex];
+    var same = state.source === this;
+    var detail = dragDetail(state, event);
+    var slot = this._tabs.length;
+    var side = 'append';
+    if (record) {
+      if (record.options.hidden || state.record === record) return null;
+      if (same && !this._options.dragGroup) {
+        //2026.12.16 by codex, Preserve directional ordering for existing single-strip drags.
+        side = resolveTabDropSide(state.fromIndex, targetIndex);
+      } else {
+        var rect = target.getBoundingClientRect();
+        side = event.clientX > rect.left + rect.width / 2 ? 'after' : 'before';
+      }
+      slot = targetIndex + (side === 'after' ? 1 : 0);
+    } else if (same && !this._options.dragGroup) {
+      //2026.12.16 by codex, Keep legacy blank-strip drops inside the first and last enabled pages.
+      var leading = event.clientX < this.list.getBoundingClientRect().left;
+      var edge = leading ? this._findEnabled(-1, 1) : this._findEnabled(0, -1);
+      slot = edge + (leading ? 0 : 1);
+      side = leading ? 'before' : 'after';
+    }
+    var index = slot - (same && state.fromIndex < slot ? 1 : 0);
+    if (same && !this._canMoveTab(state.fromIndex, index)) return null;
+    if (!same && (this._tabs.slice(slot).some(function(item) { return item.options.pinned; }) ||
+        state.source._tabs.slice(state.fromIndex + 1).some(function(item) { return item.options.pinned; }))) return null;
+    detail.targetTabs = this;
+    detail.targetPanel = record ? record.panel : null;
+    detail.targetIndex = targetIndex;
+    detail.insertIndex = slot;
+    detail.toIndex = index;
+    detail.position = side;
+    return detail;
+  };
+
+  Tabs.prototype._endDrag = function(event, cancelled) {
+    var state = this._dragState;
+    if (!state) return;
+    var detail = assign({}, state.drop || dragDetail(state, event), { cancelled: cancelled });
+    if (event) detail.originalEvent = event;
+    this.removeEventListener(window, 'blur', state.cancel);
+    this.removeEventListener(document, 'keydown', state.cancel);
+    this.removeEventListener(document, 'dragleave', state.cancel);
+    activeDrag = null;
+    clearDestination(state);
+    this._clearTabDrag();
+    try {
+      if (cancelled) this._dragEvent('DragCancel', detail);
+    } finally {
+      this._dragEvent('DragEnd', detail);
+    }
+  };
+
+  Tabs.prototype._receiveTab = function(state, index) {
+    var source = state.source;
+    var record = state.record;
+    var next = this._tabs[index];
+    if (!Number.isInteger(index) || index < 0 || index > this._tabs.length ||
+        this._tabs.slice(index).some(function(item) { return item.options.pinned; })) return false;
+    var selected = source.getSelected() === record.panel;
+    if (selected) source.unselect(record.panel);
+    if (activeDrag !== state || !this._acceptsDrag(state)) return false;
+    source._tabs.splice(state.fromIndex, 1);
+    if (source._selectedIndex > state.fromIndex) source._selectedIndex--;
+    if (this._selectedIndex >= index) this._selectedIndex++;
+    this._tabs.splice(index, 0, record);
+    record.owner = this;
+    var anchor = next && next.panel.parentNode === this.panels ? next.panel : null;
+    (this.panels.moveBefore || this.panels.insertBefore).call(this.panels, record.panel, anchor);
+    this.list.insertBefore(record.tab, next ? next.tab : null);
+    this._renderRecord(record, index);
+    source._syncIndexes();
+    this._syncIndexes();
+    var transfer = this._transferPanel || source._transferPanel;
+    if (typeof transfer === 'function') transfer(record.panel, this);
+    if (selected && source._selectedIndex < 0) {
+      var fallback = source._findEnabled(Math.min(state.fromIndex, source._tabs.length - 1) - 1, 1);
+      if (fallback >= 0) source.select(fallback);
+    }
+    if (this._selectedIndex < 0) this.select(record.panel, false, true);
+    source._syncOverflow();
+    this._syncOverflow();
+    record.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return true;
+  };
+
   Tabs.prototype._clearDropIndicators = function() {
+    this.element.classList.remove('fui-tabs-drop-empty');
     if (!this.list) return;
     Array.prototype.forEach.call(
       this.list.querySelectorAll('.fui-tabs-drop-before, .fui-tabs-drop-after'),
@@ -746,6 +996,9 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
   };
 
   Tabs.prototype._clearTabDrag = function() {
+    if (activeDrag && (activeDrag.source === this || activeDrag.target === this)) {
+      return activeDrag.source._endDrag(null, !activeDrag.accepted);
+    }
     this._clearDropIndicators();
     this._removeTabDragImage();
     if (this._dragState && this._dragState.tab) {
@@ -756,17 +1009,33 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     this._dragBlocked = false;
   };
 
+  Tabs.prototype._canMoveTab = function(fromIndex, toIndex) {
+    if (!Number.isInteger(toIndex) || !this._tabs[fromIndex] || !this._tabs[toIndex] ||
+        fromIndex === toIndex || this._tabs[fromIndex].options.hidden) return false;
+    return !this._tabs.slice(Math.min(fromIndex, toIndex), Math.max(fromIndex, toIndex) + 1)
+      .some(function(record) { return record.options.pinned; });
+  };
+
+  Tabs.prototype.moveTab = function(which, targetIndex) {
+    return this._moveTab(this._resolveIndex(which), targetIndex);
+  };
+
   Tabs.prototype._moveTab = function(fromIndex, toIndex) {
     var selected = this._tabs[this._selectedIndex];
     var moved = this._tabs[fromIndex];
-    if (!moved || !reorderTabRecords(this._tabs, fromIndex, toIndex)) return false;
-    this._tabs.forEach(function(record) {
-      this.list.appendChild(record.tab);
-      this.panels.appendChild(record.panel);
-    }, this);
+    var next;
+    if (!this._canMoveTab(fromIndex, toIndex) || !reorderTabRecords(this._tabs, fromIndex, toIndex)) return false;
+    next = this._tabs[toIndex + 1];
+    //2026.12.16 by codex, Preserve embedded browsing contexts and focus during a live move.
+    (this.list.moveBefore || this.list.insertBefore).call(this.list, moved.tab, next ? next.tab : null);
+    if (moved.panel.parentNode === this.panels && (!next || next.panel.parentNode === this.panels)) {
+      if (this.panels.moveBefore) this.panels.moveBefore(moved.panel, next ? next.panel : null);
+      else if (!moved.panel.querySelector('iframe')) this.panels.insertBefore(moved.panel, next ? next.panel : null);
+    }
     this._selectedIndex = selected ? this._tabs.indexOf(selected) : -1;
     this._syncIndexes();
     this._syncOverflow();
+    if (selected && selected.tab.scrollIntoView) selected.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     this._invoke('onReorder', moved.options.title, fromIndex, toIndex, moved.panel);
     this._emit('reorder', {
       title: moved.options.title,
@@ -798,7 +1067,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     if (!length) return -1;
     for (i = 1; i <= length; i += 1) {
       index = (start + direction * i + length) % length;
-      if (!this._tabs[index].options.disabled) return index;
+      if (!this._tabs[index].options.disabled && !this._tabs[index].options.hidden) return index;
     }
     return -1;
   };
@@ -820,6 +1089,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
       if (!response.ok) throw new Error(formatText(self._getText('loadError'), { status: response.status }));
       return response.text();
     }).then(function(html) {
+      self = record.owner;
       if (self._destroyed || sequence !== record.loadSequence ||
           self._tabs.indexOf(record) < 0) return false;
       record.loadController = null;
@@ -830,6 +1100,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
       self._emit('load', { tab: record.panel, title: record.options.title });
       return true;
     }).catch(function(error) {
+      self = record.owner;
       if (self._destroyed || sequence !== record.loadSequence ||
           self._tabs.indexOf(record) < 0) return false;
       record.loadController = null;
@@ -857,8 +1128,11 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
 
   Tabs.prototype._syncOverflow = function() {
     var overflows;
+    var vertical;
     if (!this.viewport || this._destroyed) return;
-    overflows = this.viewport.scrollWidth > this.viewport.clientWidth + 1;
+    vertical = this._options.tabPosition === 'left' || this._options.tabPosition === 'right';
+    //2026.12.15 by codex, Compare against the full strip so visible arrows can disappear after resize.
+    overflows = this.viewport.scrollWidth > (vertical ? this.viewport : this.strip).clientWidth + 1;
     this.element.classList.toggle('fui-tabs-overflow', overflows);
     this.previousButton.disabled = !overflows || this.viewport.scrollLeft <= 0;
     this.nextButton.disabled = !overflows || this.viewport.scrollLeft + this.viewport.clientWidth >= this.viewport.scrollWidth - 1;
@@ -904,11 +1178,12 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     return this;
   };
 
-  Tabs.prototype.select = function(which, silent) {
+  Tabs.prototype.select = function(which, silent, transferred) {
     var index = this._resolveIndex(which);
     var currentIndex = this._selectedIndex;
     var current = this._tabs[this._selectedIndex];
     var next = this._tabs[index];
+    if (next && next.options.hidden) return null;
     if (!next || next.options.disabled || index === this._selectedIndex) return next ? next.panel : null;
     if (!silent && this._invoke('onBeforeSelect', next.options.title, index, next.panel) === false) return null;
     if (current) {
@@ -930,7 +1205,7 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
     next.tab.setAttribute('aria-selected', 'true');
     next.tab.tabIndex = 0;
     next.panel.hidden = false;
-    this._load(next);
+    if (!transferred || (!next.loaded && !next.loadController)) this._load(next);
     if (next.tab.scrollIntoView) next.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (!silent) {
       this._invoke('onSelect', next.options.title, index, next.panel);
@@ -963,21 +1238,29 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
   Tabs.prototype.close = function(which) {
     var index = this._resolveIndex(which);
     var record = this._tabs[index];
-    var wasSelected = index === this._selectedIndex;
+    var wasSelected;
     var nextIndex;
     if (!record) return false;
     if (this._invoke('onBeforeClose', record.options.title, index, record.panel) === false) return false;
+    if (this._dragState) this._clearTabDrag();
+    index = this._tabs.indexOf(record);
+    if (index < 0) return false;
+    wasSelected = index === this._selectedIndex;
+    if (wasSelected) {
+      this.unselect(index);
+      index = this._tabs.indexOf(record);
+      if (index < 0) return false;
+    }
     this._cancelLoad(record);
     record.tab.remove();
     record.panel.remove();
     this._tabs.splice(index, 1);
-    if (wasSelected) this._selectedIndex = -1;
-    else if (index < this._selectedIndex) this._selectedIndex -= 1;
+    if (index < this._selectedIndex) this._selectedIndex -= 1;
     this._syncIndexes();
-    if (wasSelected && this._tabs.length) {
+    if (wasSelected && this._selectedIndex < 0 && this._tabs.length) {
       nextIndex = Math.min(index, this._tabs.length - 1);
-      if (this._tabs[nextIndex].options.disabled) nextIndex = this._findEnabled(nextIndex, 1);
-      if (nextIndex >= 0) this.select(nextIndex, true);
+      if (this._tabs[nextIndex].options.disabled || this._tabs[nextIndex].options.hidden) nextIndex = this._findEnabled(nextIndex, 1);
+      if (nextIndex >= 0) this.select(nextIndex);
     }
     this._syncOverflow();
     this._invoke('onClose', record.options.title, index);
@@ -1005,12 +1288,48 @@ export function createTabsFactory(Control, registerControl, unregisterControl) {
       else record.panel.innerHTML = String(options.content == null ? '' : options.content);
     }
     if (Object.prototype.hasOwnProperty.call(options, 'href')) record.loaded = false;
+    if (record.options.hidden && index === this._selectedIndex) this.hideTab(index);
     this._renderRecord(record, index);
     this._invoke('onUpdate', record.options.title, index, record.panel);
     this._emit('update', { title: record.options.title, index: index, tab: record.panel });
     this._syncOverflow();
     return record.panel;
   };
+
+  Tabs.prototype.setTabTooltip = function(which, text) {
+    var record = this._tabs[this._resolveIndex(which)];
+    if (!record) return this;
+    record.options.tooltip = text == null ? '' : String(text);
+    if (record.options.tooltip) record.tab.title = record.options.tooltip;
+    else record.tab.removeAttribute('title');
+    return this;
+  };
+
+  Tabs.prototype.isTabVisible = function(which) {
+    var record = this._tabs[this._resolveIndex(which)];
+    return Boolean(record && !record.options.hidden);
+  };
+
+  Tabs.prototype._setTabHidden = function(which, hidden) {
+    var index = this._resolveIndex(which);
+    var record = this._tabs[index];
+    var next;
+    if (!record || record.tab.hidden === hidden) return this;
+    this._clearTabDrag();
+    record.options.hidden = hidden;
+    record.tab.hidden = hidden;
+    record.tab.querySelector('.fui-tabs-title').draggable = this._isHorizontalDragEnabled() && this._canDrag(record);
+    if (hidden && index === this._selectedIndex) {
+      this.unselect(index);
+      next = this._findEnabled(index, 1);
+      if (next >= 0 && this._selectedIndex < 0) this.select(next);
+    }
+    this._syncOverflow();
+    return this;
+  };
+
+  Tabs.prototype.hideTab = function(which) { return this._setTabHidden(which, true); };
+  Tabs.prototype.showTab = function(which) { return this._setTabHidden(which, false); };
 
   Tabs.prototype.disableTab = function(which) {
     var index = this._resolveIndex(which);

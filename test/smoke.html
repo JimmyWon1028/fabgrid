@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>FabGrid Smoke Test</title>
-  <link rel="stylesheet" href="../dist/fabui.css?v=20260721-mono-theme-v3">
+  <link rel="stylesheet" href="../dist/fabui.min.css?v=20261215-grid-clear-v1">
   <link rel="stylesheet" href="../dist/fabui.diagram.min.css?v=20260722-diagram-bundle-name-v1">
   <style>
     html,
@@ -71,7 +71,10 @@
   </div>
   <div id="windowSmoke" title="Original window title" style="display:none">Window</div>
   <pre id="result">pending</pre>
-  <script src="../dist/fabui.min.js?v=20260721-mono-theme-v2"></script>
+  <script src="../dist/fabui.min.js?v=20261215-grid-clear-v1"></script>
+  <script src="../dist/locales/fabui-locale.zh-TW.min.js"></script>
+  <script src="../dist/locales/fabui-locale.zh-CN.min.js"></script>
+  <script src="../dist/locales/fabui-locale.en.min.js"></script>
   <script src="../dist/fabui.diagram.min.js?v=20260722-diagram-bundle-name-v1"></script>
   <script>
     (function() {
@@ -458,6 +461,8 @@
         var cellTemplateDataUntouchedWorks = cellTemplateGrid.itemsSource[0].amount === 4200 &&
           cellTemplateGrid.itemsSource[1].amount === 1800;
         var columnChooserTrigger = grid.hostElement.querySelector('.fg-column-chooser-trigger');
+        //2026.12.16 by codex, A synthetic click alone leaves keyboard focus on the preceding grid.
+        columnChooserTrigger.focus({ preventScroll: true });
         columnChooserTrigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         grid.root.dispatchEvent(new KeyboardEvent('keydown', {
           key: 'Escape',
@@ -1410,7 +1415,7 @@
             grid.finishEditing(false);
             grid.scrollIntoView(0, 9);
             grid.startEditing(0, 9);
-            var customEditorButtons = document.querySelectorAll('.fg-editor-trigger');
+            var customEditorButtons = grid.editorIconHost.querySelectorAll('.fg-editor-trigger-custom');
             var customEditorButton = customEditorButtons[1];
             var customEditorButtonDisplaysWorks = grid.activeEditor &&
               customEditorButton &&
@@ -2097,6 +2102,46 @@
                 calendarSelectCount === 1 &&
                 window.fabui.Control.getControl('#calendarSmoke') === fabCalendar;
               fabCalendar.destroy();
+              var calendarMonths = [];
+              fabCalendar = new window.fabui.Calendar('#calendarSmoke', {
+                current: new Date(2026, 1, 17),
+                showPreviousWeek: true,
+                showLunar: true,
+                holidays: [],
+                onNavigate: function(year, month) { calendarMonths.push(year * 100 + month); }
+              });
+              var calendarRoot = fabCalendar.calendar();
+              calendarCoreBundleWorks = calendarCoreBundleWorks &&
+                calendarRoot.querySelector('.fui-calendar-day').dataset.date === '2026-01-25' &&
+                calendarRoot.querySelector('.fui-calendar-selected .fui-calendar-lunar').textContent === '正月 初一';
+              fabCalendar.setOptions({ year: 2026, month: 12 });
+              calendarRoot.querySelector('.fui-calendar-title').click();
+              fabCalendar.setOptions({ holidays: [
+                { dt: '20261220', rem: '' },
+                { dt: '20261225', rem: '<b>Holiday</b>' }
+              ] });
+              fabCalendar.setOptions({ showLunar: false }).refresh();
+              calendarCoreBundleWorks = calendarCoreBundleWorks &&
+                calendarRoot.querySelectorAll('.fui-calendar-holiday').length === 2 &&
+                calendarRoot.querySelectorAll('.fui-calendar-remark').length === 1 &&
+                calendarRoot.querySelector('.fui-calendar-remark').textContent === '<b>Holiday</b>' &&
+                !calendarRoot.querySelector('.fui-calendar-lunar') &&
+                fabCalendar.options.current.getMonth() === 1 &&
+                !calendarRoot.querySelector('.fui-calendar-menu').hidden &&
+                calendarMonths.join(',') === '202602,202612';
+              fabCalendar.moveTo(new Date(2026, 11, 25));
+              calendarCoreBundleWorks = calendarCoreBundleWorks &&
+                calendarRoot.querySelector('.fui-calendar-menu').hidden &&
+                !calendarRoot.querySelector('.fui-calendar-body').hidden &&
+                calendarRoot.querySelector('.fui-calendar-selected').dataset.date === '2026-12-25' &&
+                calendarMonths.join(',') === '202602,202612';
+              calendarRoot.querySelector('.fui-calendar-title').click();
+              fabCalendar.moveTo(new Date(2027, 0, 1));
+              calendarCoreBundleWorks = calendarCoreBundleWorks &&
+                calendarRoot.querySelector('.fui-calendar-menu').hidden &&
+                !calendarRoot.querySelector('.fui-calendar-body').hidden &&
+                calendarMonths.join(',') === '202602,202612,202701';
+              fabCalendar.destroy();
               var checkBoxSmoke = document.getElementById('checkBoxSmoke');
               var checkBoxChangeCount = 0;
               var fabCheckBox = new window.fabui.CheckBox(checkBoxSmoke, {
@@ -2320,15 +2365,27 @@
                 closable: true
               });
               var tabsCoreBundleWorks =
+                fabTabs.header.offsetHeight === 35 &&
+                fabTabs.list.firstElementChild.offsetHeight === 32 &&
+                getComputedStyle(fabTabs.list.firstElementChild).lineHeight === '30px' &&
+                fabTabs.panels.offsetHeight === 145 &&
                 fabTabs.getTabs().length === 3 &&
                 fabTabs.getSelected().textContent === 'Third body' &&
                 fabTabs.exists('Second') &&
                 fabTabs.getTabIndex(fabTabs.getTab('Second')) === 1 &&
                 window.fabui.Control.getControl('#tabsSmoke') === fabTabs;
               fabTabs.close('Third');
+              fabTabs.setOptions({ tabPosition: 'bottom', tabHeight: 28, tabWidth: 160 });
               tabsCoreBundleWorks = tabsCoreBundleWorks &&
+                fabTabs.header.offsetHeight === 31 &&
+                fabTabs.list.firstElementChild.offsetHeight === 28 &&
+                getComputedStyle(fabTabs.list.firstElementChild).lineHeight === '26px' &&
+                fabTabs.panels.offsetHeight === 149 &&
+                fabTabs.nextButton.offsetWidth > 0 &&
                 fabTabs.getTabs().length === 2 &&
                 !fabTabs.exists('Third');
+              fabTabs.resize(340, 180);
+              tabsCoreBundleWorks = tabsCoreBundleWorks && fabTabs.nextButton.offsetWidth === 0;
               fabTabs.destroy();
               tabsCoreBundleWorks = tabsCoreBundleWorks &&
                 document.getElementById('tabsSmoke').innerHTML === tabsInitialMarkup;

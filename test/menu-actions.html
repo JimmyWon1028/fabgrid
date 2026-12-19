@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI Menu, SplitButton and Window regression</title>
+  <link rel="stylesheet" href="../src/fabui.css?v=20261217-prompt-v2">
+</head>
+<body>
+  <pre id="result">Running...</pre>
+  <script type="module">
+    const result = document.querySelector('#result');
+    const report = [];
+    function check(condition, name) {
+      if (!condition) throw new Error(name);
+    }
+    function create(tag, style = '') {
+      const el = document.body.appendChild(document.createElement(tag));
+      el.style.cssText = style;
+      return el;
+    }
+    function key(el, key) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    }
+    try {
+      const { default: ui } = await import('../src/fabui.js?v=20261217-prompt-v2');
+      const el = create('div', 'width:120px');
+      const items = Array.from({ length: 12 }, (_, i) => ({ text: '項目' + i, iconCls: 'icon-save' }));
+      items.splice(2, 0, { separator: true });
+      items.splice(8, 0, { separator: true });
+      for (const [options, expected] of [
+        [{}, 120], [{ minWidth: 150 }, 150], [{ width: 180, minWidth: 150 }, 180],
+        [{ width: 140, minWidth: 130 }, 140], [{ width: 125, minWidth: 150 }, 150]
+      ]) {
+        const menu = new ui.Menu(el, { items, ...options });
+        menu.show({ left: innerWidth, top: 0 });
+        check(el.offsetWidth === expected && el.offsetHeight === 406, 'menu ' + el.offsetWidth + 'x' + el.offsetHeight);
+        check(el.getBoundingClientRect().right <= innerWidth, 'viewport');
+        const left = el.getBoundingClientRect().left;
+        const first = menu.items[0];
+        const divider = getComputedStyle(el, '::before');
+        const sep = menu.items[2].target.getBoundingClientRect();
+        check(first.target.offsetWidth === expected - 6 && first.target.offsetHeight === 32, 'item inset');
+        check(first.iconElement.getBoundingClientRect().left - left === 6 &&
+          first.textElement.getBoundingClientRect().left - left === 32, 'icon and label offsets');
+        check(divider.left === '26px' && divider.height === '404px' && divider.pointerEvents === 'none', 'continuous divider');
+        check(sep.left - left === 28 && sep.width === expected - 31 && sep.height === 2, 'separator width');
+        first.iconElement.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        check(getComputedStyle(first.target).borderRadius === '5px' &&
+          first.textElement.getBoundingClientRect().left - left === 32, 'hover alignment');
+        menu.setIcon({ target: menu.items[0].target, iconCls: 'icon-search' });
+        menu.appendItem({ text: 'Long translated menu item' });
+        menu.resize();
+        check(el.offsetWidth === expected && el.offsetHeight === 438, 'fixed menu after append');
+        menu.dispose();
+        check(el.style.width === '120px', 'restore menu');
+      }
+      const auto = new ui.Menu(el, { width: 'auto', minWidth: 150, items: [{ text: '短' }] });
+      auto.show({ left: innerWidth, top: 0 });
+      check(el.offsetWidth === 150, 'auto minimum ' + el.offsetWidth);
+      const added = auto.appendItem({ text: 'A much longer translated menu item', children: [{ text: 'Child' }] });
+      const expanded = el.offsetWidth;
+      check(el.getBoundingClientRect().right <= innerWidth, 'auto viewport after append');
+      check(expanded > 150 && added.textElement.scrollWidth <= added.textElement.clientWidth + 1, 'auto menu expansion');
+      auto.hideItem(added);
+      check(el.offsetWidth === 150, 'auto hide');
+      auto.showItem(added);
+      check(el.offsetWidth === expanded, 'auto show');
+      auto.setText({ target: added.target, text: '選擇' });
+      check(el.offsetWidth === 150, 'auto menu shrink');
+      key(el, 'End');
+      key(el, 'ArrowRight');
+      check(!added.submenuElement.hidden, 'submenu');
+      check(getComputedStyle(added.submenuElement).boxShadow === getComputedStyle(el).boxShadow &&
+        getComputedStyle(added.submenuElement, '::before').height === '36px', 'submenu frame and divider');
+      key(el, 'ArrowLeft');
+      check(added.submenuElement.hidden, 'close submenu');
+      auto.dispose();
+      report.push('Menu 120x406 / 150x406 / auto 150-' + expanded + '-150');
+      const popup = create('div');
+      const menu = new ui.Menu(popup, {
+        items: [{ text: 'Copy' }, { separator: true }, { text: 'Remove', disabled: true }, { text: 'More' }]
+      });
+      menu.show({ left: innerWidth, top: 0 });
+      check(popup.offsetWidth === 150, 'implicit popup minimum');
+      const extra = menu.appendItem({ text: 'Export translated document 選單' });
+      const range = document.createRange();
+      range.selectNodeContents(extra.textElement);
+      check(Math.abs(popup.getBoundingClientRect().width - range.getBoundingClientRect().width - 68) < 0.1 &&
+        popup.getBoundingClientRect().right <= innerWidth, 'implicit popup label width and position');
+      menu.removeItem(extra);
+      check(popup.offsetWidth === 150, 'implicit popup shrink');
+      const [copy, separator, disabled, more] = menu.items;
+      const hover = item => item.target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      for (const target of [disabled, separator]) {
+        hover(copy);
+        check(copy.target.classList.contains('fui-menu-item-active'), 'hover active');
+        hover(target);
+        check(!popup.querySelector('.fui-menu-item-active') &&
+          getComputedStyle(copy.target).backgroundColor === 'rgba(0, 0, 0, 0)', 'clear stale hover');
+      }
+      key(popup, 'Home');
+      hover(disabled);
+      check(document.activeElement === copy.target, 'retain keyboard focus');
+      key(copy.target, 'ArrowDown');
+      check(document.activeElement === more.target, 'skip disabled after hover');
+      menu.destroy();
+      const narrow = new ui.Menu(popup, { minWidth: 120, items: [{ text: 'Copy' }] });
+      narrow.show();
+      check(popup.offsetWidth === 120, 'explicit smaller minimum');
+      narrow.destroy();
+      popup.remove();
+      const promptOptions = {
+        title: 'Input', msg: 'Choose', icon: 'question', border: 'thin',
+        width: 300, height: 'auto', animate: false
+      };
+      const choice = {
+        name: 'choice', editor: 'combo', width: 200, editable: false, value: '1',
+        valueField: 'id', textField: 'text', data: [{ id: '1', text: 'First' }]
+      };
+      for (const Trigger of [ui.MenuButton, ui.SplitButton]) {
+        const host = create('a');
+        const events = [];
+        const open = () => ui.Messager.prompt({
+          ...promptOptions, fields: [choice],
+          onBeforeOpen() { events.push('before'); },
+          onOpen() { events.push('open'); },
+          fn(value) { events.push(value === null ? 'cancel' : value.choice); },
+          onClose() { events.push('close'); }
+        });
+        const trigger = new Trigger(host, {
+          menu: el, text: 'Open', menuOptions: { items: [{ text: 'Choose', onclick: open }, { text: 'Plain' }] },
+          onMenuClick() { events.push('click'); }
+        });
+        host.focus();
+        key(host, 'ArrowDown');
+        check(document.activeElement === trigger.menu.items[0].target, 'keyboard menu focus');
+        key(document.activeElement, 'Escape');
+        check(el.hidden && document.activeElement === host, 'escape without selection');
+        key(document.activeElement, 'ArrowDown');
+        check(!el.hidden && document.activeElement === trigger.menu.items[0].target, 'reopen after escape');
+        trigger.menu.items[0].target.click();
+        const input = document.activeElement;
+        check(input.classList.contains('fui-textbox-text') && input.offsetWidth === 172, 'prompt input focus and width');
+        const box = input.closest('.fui-textbox').getBoundingClientRect();
+        const frame = input.closest('.fui-window').getBoundingClientRect();
+        check(box.width === 200 && box.left - frame.left === 50, 'single field centered');
+        key(input, 'Escape');
+        check(events.join() === 'before,open,click,cancel,close', 'prompt event order');
+        check(!input.isConnected && document.activeElement === host, 'prompt focus restore');
+        trigger.show();
+        trigger.menu.items[1].target.click();
+        check(document.activeElement === host, 'plain action focus');
+        trigger.dispose();
+        host.remove();
+      }
+      const answers = [];
+      const form = ui.Messager.prompt({
+        ...promptOptions, fields: [choice, { name: 'note', multiline: true, required: true }],
+        fn: value => answers.push(value)
+      });
+      const field = form.messager.fields[1];
+      const note = field.textbox();
+      const first = form.body().querySelector('.fui-textbox');
+      check(first.getBoundingClientRect().left - form.window().getBoundingClientRect().left === 11, 'multi-field alignment');
+      field.setValue('A\nB');
+      check(field.getValue() === 'A\nB' && field.getText() === 'A\nB', 'multiline programmatic value');
+      field.setValue('');
+      ui.Messager.close(form, true);
+      check(form.isOpen() && document.activeElement === note && !answers.length, 'required field');
+      note.value = '中文\n\nready';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+      key(note, 'Enter');
+      check(form.isOpen(), 'multiline Enter');
+      ui.Messager.close(form, true);
+      check(answers.length === 1 && answers[0].choice === '1' && answers[0].note === '中文\n\nready', 'prompt values');
+      const legacy = ui.Messager.prompt(promptOptions);
+      const editor = new ui.EditBox(legacy.messager.input, choice);
+      editor.resize(180, 30);
+      const shell = editor.textbox().closest('.fui-textbox');
+      check(shell.getBoundingClientRect().left - legacy.window().getBoundingClientRect().left === 60, 'center after resize');
+      editor.destroy();
+      ui.Messager.close(legacy, false);
+      report.push('Prompt focus, sizing, validation and release');
+      for (const action of ['menu', 'main']) {
+        const host = create('a');
+        const events = [];
+        if (action === 'main') host.setAttribute('data-options', "arrowClickAction:'main'");
+        const split = new ui.SplitButton(host, {
+          menu: el, text: 'Action', duration: 0, menuOptions: { items: [{ text: 'Item' }] }
+        });
+        for (const name of ['click', 'arrowclick', 'menuclick']) split.on(name, () => events.push(name));
+        const arrow = split.arrowElement;
+        const expect = (names, hidden) => {
+          check(events.join() === names && el.hidden === hidden, action + ' got ' + events + ' hidden=' + el.hidden);
+          events.length = 0;
+        };
+        host.click();
+        expect('click', true);
+        arrow.dispatchEvent(new Event('pointerenter'));
+        arrow.click();
+        await new Promise(resolve => setTimeout(resolve, 25));
+        expect(action === 'main' ? 'arrowclick,click' : 'arrowclick', action === 'main');
+        split.hide();
+        arrow.dispatchEvent(new Event('pointerenter'));
+        await new Promise(resolve => setTimeout(resolve, 25));
+        expect('', false);
+        arrow.click();
+        expect(action === 'main' ? 'arrowclick,click' : 'arrowclick', true);
+        key(host, 'ArrowDown');
+        key(el, 'Enter');
+        expect('menuclick', true);
+        split.show();
+        const item = split.menu.items[0];
+        split.menu.disableItem(item);
+        item.target.click();
+        expect('', false);
+        split.menu.enableItem(item);
+        item.target.click();
+        expect('menuclick', true);
+        key(host, 'ArrowDown');
+        key(el, 'Escape');
+        expect('', true);
+        check(document.activeElement === host, 'escape focus');
+        split.disable();
+        arrow.click();
+        expect('', true);
+        split.enable();
+        split.on('arrowclick', () => false);
+        arrow.click();
+        expect('arrowclick', true);
+        split.dispose();
+        host.remove();
+        report.push('SplitButton ' + action);
+      }
+      const managed = new ui.Menu(el, { items: [{ text: 'One' }] });
+      let clicks = 0;
+      const trigger = new ui.SplitButton(create('a'), {
+        menu: managed, arrowClickAction: 'main', onClick() { clicks++; }
+      });
+      trigger.show();
+      trigger.arrowElement.click();
+      check(clicks === 1 && el.hidden, 'programmatic action with external Menu');
+      trigger.dispose();
+      managed.dispose();
+      const button = new ui.MenuButton(create('a'), { text: 'Menu', menu: el });
+      button.arrowElement.click();
+      check(!el.hidden, 'MenuButton opens');
+      button.arrowElement.click();
+      check(el.hidden, 'MenuButton closes');
+      button.dispose();
+      report.push('MenuButton');
+      for (const [width, height, labels] of [[250, 300, ['重置', '查詢', '關閉']], [300, 200, ['確定', '取消']]]) {
+        const host = create('div', 'height:70px;padding:10px');
+        const footer = create('div');
+        const buttons = labels.map(() => new ui.Button(footer.appendChild(document.createElement('a')), {
+          iconCls: 'icon-search', text: ''
+        }));
+        const win = new ui.Window(host, {
+          title: 'Dialog', width, height, fixed: true, closed: true, modal: true,
+          resizable: false, border: 'thin', animate: false, footer
+        });
+        win.open();
+        win.center();
+        const shell = win.window();
+        check(shell.offsetHeight === height, 'before translation');
+        buttons.forEach((btn, i) => btn.setText(labels[i]));
+        const rect = shell.getBoundingClientRect();
+        check(rect.height === height && rect.width === width, 'fixed frame');
+        check(win.header().offsetHeight === 32 && win.footer().offsetHeight === 44, 'header/footer');
+        check(win.body().offsetHeight === height - 78, 'body');
+        check(Math.abs(rect.top * 2 + height - innerHeight) <= 1 && Math.abs(rect.left * 2 + width - innerWidth) <= 1, 'center');
+        report.push('Window ' + width + 'x' + height + ' body ' + win.body().offsetHeight + ' at ' + rect.left + ',' + rect.top);
+        buttons.forEach(btn => btn.dispose());
+        win.dispose();
+      }
+      result.textContent = 'PASS ' + report.join(' / ');
+    } catch (error) {
+      result.textContent = 'FAIL ' + error.message + ' ' + error.stack + ' ' + report.join(' / ');
+      throw error;
+    }
+  </script>
+</body>
+</html>

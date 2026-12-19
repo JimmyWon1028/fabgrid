@@ -57,6 +57,12 @@ FabUI 也提供表單、導覽、視窗、HtmlEditor、Chart、Pivot、Diagram�
 
 FabGrid 高度完全跟隨 host element，不會強制套用最小高度；請由 host、Flex 或 Layout 明確提供可用高度。
 
+### 元件內的樣式
+
+FabUI 保留 `fui-*`，FabGrid 保留 `fg-*` 作為自身 DOM 的命名空間。Panel、Tabs、模板與 formatter 內的使用者內容保有自己的盒模型。原本依賴容器強制套用 `border-box` 的內容，請自行指定盒模型。文字屬性仍依 CSS 原生規則繼承。
+
+元件繼續使用 `iconCls: 'icon-search'` 或自訂圖示 class。獨立使用內建圖示時，可在有尺寸的元素上加 `<span class="fui-icon icon-search"></span>`。外部單獨使用 `icon-*` 或 `pagination-*` 不再自動套用 FabUI 樣式。HtmlEditor 使用 `fui-html-editor-*` class 標記由編輯器插入的區塊、圖片及表格。匯入的 HTML 可自行指定樣式。
+
 ### 載入主題
 
 Default theme 不需要額外 CSS。使用其他主題時，在所有 FabUI 與附加元件 CSS 之後載入對應檔案：
@@ -173,10 +179,22 @@ FabGrid cell editor、Search Row 與 `fabui.EditBox` 共用 editor definitions�
 | 自訂 icon | 使用 `icons: [{ iconCls, title, ariaLabel, text, width, align, keepFocus, onClick }]`。`iconCls` 可使用外部 CSS class 定義 `background` 或 `background-image`，不需要加上 `:root` 或 `!important`。內建 `.icon-*` 圖示與主題定義採普通 class 優先權，於 FabUI 與主題 CSS 之後載入同名 class 即可覆蓋圖片。 |
 | Number Spinner | `spinner: true`／`'right'` 顯示於右側，`spinner: 'left'` 顯示於左側；預設為 `false`。 |
 | Spinner 數值 | `increment` 預設為 `1`，並沿用 `min`、`max`、`precision` 與 change／cell edit 契約。 |
+| EditBox 與 FileBox 寬度 | 百分比依父容器的可用寬度計算，按鈕與圖示包含在總寬內，不額外撐大自動欄寬表格。 |
+| EditBox 動態格式 | `setMask(mask, autoUnmask?)` 設定文字、日期、時間遮罩。傳入 `null` 還原預設，無法容納原值時保留設定與資料並拋出 `RangeError`。`setCharCase(mode)` 可對文字、清單與顏色設定 `upper`、`lower` 或空字串，保留清單選取鍵值。 |
 | Column 遮罩 | `mask`、`autoUnmask` 與遮罩字面值行為統一定義在 Column，即使省略 `editor` 也有效；舊版 editor 層設定會在初始化時正規化到 Column。 |
+| EditBox 焦點 | 各類 editor 預設 `focusable: true`。設為 `false` 時，滑鼠操作保留原焦點，Tab 和 Shift+Tab 跳過元件，`focus()` 不移動焦點。下拉選值、事件與表單回填維持原有行為。參見 [EditBox 範例](docs/editbox-api.md#使用滑鼠選值時保留原欄位焦點)。 |
+| ComboBox 導覽 | `editable: false` 時可點擊文字區開關面板，唯讀與停用除外。沒有匹配鍵值時初次展開不反白首列。不可編輯的單選模式搭配 `selectOnNavigation: true` 時，方向鍵只在面板展開後循環選取可用列。導覽時只高亮目前作用列，Esc 收合後即使靜默回填顯示文字，重開仍從原列繼續。Enter 與滑鼠點選維持原行為。 |
+| 日期面板 Enter | `editor: "date"` 或 `"datebox"` 的 `selectOnEnter` 預設為 `true`。設為 `false` 時，Enter 只收合已展開的面板，保留文字與值，讓表單處理跳欄並阻止預設送出。 |
+| EditBox 日期取值 | `editor: "date"` 依遮罩顯示。明確指定 `autoUnmask: true` 時，表單欄位與 change 事件使用本地日期 `yyyyMMdd`，預設為 `yyyy-MM-dd`。年月遮罩固定取 `yyyyMM`。 |
+| Grid 日期與時間取值 | 未指定遮罩且設為 `autoUnmask: true` 時，編輯提交、`setCellData()` 與複製使用 `yyyyMMdd` 和 `HHmm`。日期遮罩依 JavaScript `Date` 物件的本地年月日套用。 |
+| 年月微調 | 完整版使用 `new fabui.EditBox(input, { editor: "date", mask: "9999/99", spinner: true })`，顯示 `yyyy/MM`，取值 `yyyyMM`。點選年份或月份後以上下鍵或箭頭微調。可指定 `"left"` 或 `"right"`，預設 `false`。 |
 | Time editor | 使用 `dataType: 'string'` 搭配 `editor: 'time'`，預設使用 `99:99` 與 `autoUnmask: false`，也支援 `99:99:99`。 |
 | Date editor | `editor: 'date'` 同時支援 `dataType: 'string'` 與 `dataType: 'date'`；Date 資料會自動選擇 Date editor，字串資料則必須明確設定 editor。 |
 | 時間範圍 | 使用 24 小時制；只有完整的 `24:00`／`24:00:00` 可作為上限。 |
+
+完整版可用 `new fabui.EditBox(input, { editor: 'datetime', showSeconds: true })`，同一面板選日期與時間，按確定或 Enter 寫回。預設 `yyyy/MM/dd HH:mm:ss`，可設 `format: 'yyyy-MM-dd HH:mm:ss'`。EditBox、Grid 儲存格 editor 與 Search Row 的底色延伸至右側圖示下方。日曆與下拉按鈕套用主題底色，透明度為 0.6，滑鼠移入時為 1。清除與一般自訂圖示的背景透明。EditBox 的清除鈕疊在右側圖示群左邊，不另占排版寬度。ComboBox 清除鈕與箭頭同寬並置中，其他類型維持 18px。可用 `setClearButtonVisible(false)` 暫時隱藏清除鈕，或以 `clearButton: { keepFocus: false }` 保留滑鼠點擊前的焦點。ComboBox 面板預設跟隨欄位外寬，百分比依欄寬計算。使用 `fitContent: true` 或 `panelWidth: 'auto'` 可依內容加寬。多行文字欄位的清除鈕與右側編輯圖示高度均為 22px，中心距上框與標準單行欄位一致。內容超高時，捲軸顯示在最右側，浮動圖示依捲軸實際寬度與欄位內距向左讓位，聚焦及失焦時維持相同文字寬度。空值、唯讀或停用時隱藏清除鈕。ComboBox、ComboGrid、DateBox 與 DateTimeBox 的觸發鈕預設寬 26px，可透過 `iconWidth` 調整。自訂圖示可設 `allowWhenReadonly: true`，停用時所有圖示皆不可操作。
+
+Layout 可在整體或單一邊區設 `includeSplitSize: true`，將分隔線算在指定尺寸內，預設維持 `false`。啟用後行內寬高只供初始化，Panel body 隨可用空間伸縮，釋放時還原原始樣式。Menu 依序讀取行內文字、翻譯後的 span 和快捷鍵後綴，排除子選單。
 
 完整範例請見 [EditBox API](./docs/editbox-api.md)。
 
@@ -199,23 +217,26 @@ FabUI core 直接提供下列 pure JavaScript 元件：
 
 | 元件 | 主要用途 |
 | --- | --- |
-| `Button` | LinkButton、icon、尺寸、狀態、toggle 與 group。 |
-| `Calendar` | 年月導覽、週次、日期驗證與農民曆；共用 DatePopup renderer。 |
+| [`Button`](./docs/button-api.md) | LinkButton、icon、尺寸、狀態、toggle 與 group。`customStyle` 預設為 `false`，設為 `true` 可沿用連結的外觀及 Hover 樣式。水平排列的 small 按鈕在一般及 plain 模式的圖文間距均為 4px，16px 下拉區使自動寬度增加 14px。 |
+| [`Calendar`](docs/calendar-api.md) | 年月導覽、週次、日期驗證與中文農民曆。`showLunar` 使用西元 1–9999 年內建資料，1901–2100 年已核對香港天文台資料，其餘年份為推算值。可用 `holidays` 傳入 `{ dt, rem }` 假日文字，`showPreviousWeek` 啟用 EasyUI 的月份排列。呼叫 `moveTo(date)` 時，有效日期通過驗證後會收合年月選單。 |
 | `CheckBox`／`RadioButton` | 保留原生 input 的表單、label、鍵盤與 reset 行為。 |
 | `CheckGroup`／`RadioGroup` | 組合既有單項元件，支援 data、排列、狀態與原生表單。 |
 | `SwitchButton` | 包裝原生 checkbox，支援 ON／OFF、readonly、reversed 與尺寸。 |
 | `FileBox` | 組合 EditBox 與原生 file input，保留 FileList 與瀏覽器安全限制。 |
 | `Form` | 管理原生欄位與 FabUI 控件，支援 submit、load、validation、dirty、clear 與 reset。 |
-| `EditBox` | 提供文字、數字、時間、日期、清單與顏色輸入。 |
+| `EditBox` | 提供文字、數字、時間、日期、日期時間、清單、ComboGrid 與顏色輸入。 |
 | `HtmlEditor` | Summernote 風格 WYSIWYG HTML 編輯器，支援原始碼、全螢幕、表格、媒體與自訂工具列。 |
-| `Tabs` | 動態頁籤、四方向、overflow、遠端內容與可選拖曳排序。 |
+| [Parser](./docs/parser-api.md) | 完整版支援指定容器的宣告式初始化、EasyUI 標記相容模式、安全預覽與統一釋放。 |
+| 視窗與頁籤管理 | Modal 支援焦點恢復與鍵盤循環，Messager 可自動量高及獨立控制 Esc，Tabs 可移動、固定和隱藏單一頁籤。 |
+| `Tabs` | 動態頁籤、四方向、overflow、遠端內容與可選拖曳排序。預設 `tabHeight` 為 32px，文字行高 30px，上、下分頁列總高 35px。 共用 `dragGroup` 可跨組拖放，快速放開時依實際放開位置判定插入點。`onBeforeDrop` 可將移動交給應用端。支援 `onDblClick` 與 `setTabTooltip`。 |
 | `Tree` | 階層資料、checkbox、拖放、編輯、搜尋、鍵盤與可同時載入不同分支的 lazy loading；被取代或銷毀的載入 Promise 回傳 `false`。 |
 | `PropertyGrid` | 兩欄屬性表、群組、排序、共用 EditBox editor 與變更追蹤。 |
-| `Panel`／`Accordion` | 內容容器、狀態動畫，以及單一／多重展開。 |
-| `Window`／`Layout` | 浮動視窗、Modal、拖曳縮放，以及支援收合與完全隱藏區域的五區 dock layout。 |
-| `Tooltip` | 四方向、HTML、滑鼠追蹤、延遲與 viewport 定位。 |
-| `Menu`／`MenuButton`／`SplitButton` | Context menu、巢狀 submenu 與按鈕整合。 |
-| `Messager` | Alert、Confirm、Prompt、Toast 與 Progress。 |
+| [拖曳、放置與縮放](./docs/interactions-api.md) | 通用 Draggable、Droppable、Resizable。Draggable 可同時設定 `distance`（預設 0 CSS 像素）及 `delay`。PropertyGrid 支援比例欄寬、即時編輯值與單列更新。Messager 提示視窗可選擇開啟時全選文字。 |
+| `Panel`／`Accordion` | 內容容器、狀態動畫，以及單一／多重展開。 Panel 與 Layout 支援 `bodyPadding`，可逐區覆寫。 |
+| `Window`／`Layout` | 浮動視窗、Modal、拖曳縮放，以及支援收合與完全隱藏區域的五區 dock layout。Window 寬高支援像素及百分比，依 viewport 或 inline 父容器換算，body 寬度隨外框內側空間伸縮。`height: 'auto'` 隨內容調整至可用高度，`customBody: true` 保留自訂內容樣式。Layout 中央區的固定定位全螢幕內容可覆蓋四邊區域。Window 最大化時持續填滿 viewport 或 inline 父容器。一般框的標準按鈕列靠右、間距 5px，放入單列 30px 按鈕時底列高 42px。Material Blue 的一般框視窗含標準操作列時，展開的標題列高 47px。薄框視窗標題列高 32px，放入單列 30px 按鈕時底列高 44px。有標題列的薄框視窗摺疊後依標題列與外框尺寸決定高度，預設為 34px。 Layout 以 `getRegionSize` 和 `setRegionSize` 讀寫單區展開尺寸。 |
+| `Tooltip` | 四方向、HTML、滑鼠追蹤、延遲與 viewport 定位。與提示目標內的 ComboBox 下拉清單重疊時，提示暫時顯示在清單下方。 |
+| `Menu`／`MenuButton`／`SplitButton` | 過長的彈出選單及各層子選單在視窗內獨立捲動。自動寬度的彈出選單以最寬可見文字加 68px 計算，預設最小寬度 150px。可用 `minWidth: 120` 恢復原下限。指定固定寬度與 inline 選單保留 120px 下限。SplitButton 設 `arrowClickAction: 'main'` 可點箭頭執行主動作，懸停仍展開選單。 |
+| `Messager` | Alert、Confirm、Prompt、Toast 與 Progress。提示框與標準確認框依內容與視窗空間調整未指定的寬高。支援 [Prompt 多欄輸入與驗證](./docs/messager-api.md#使用-editbox-欄位)及[自訂確認按鈕](./docs/messager-api.md#自訂確認按鈕)。多行欄位保留換行，問號模式的單一無標籤 EditBox 水平置中。 |
 | `fabui.collections.CollectionView` | Grid 與 Chart 共用的排序、篩選資料及目前項目。 |
 | `fabui.chart.Chart`／`fabui.chart.Pie` | SVG Column、Bar、Line、Pie，可獨立使用或與 Grid／Pivot 連動，並支援 `fabui.chart.animation.ChartAnimation`。 |
 
@@ -377,6 +398,8 @@ fabui.setConfig({
 ```
 
 預設空字串保留既有外觀；傳入空字串或 `null` 可清除設定，離焦後恢復原有背景色。Theme CSS 的 `--fui-control-focus-bg` 可優先覆蓋此設定；Grid editor 未設定時保留原本的 `#BEFCFF`，驗證錯誤時仍使用原本的粉紅底色。
+
+EditBox 各類型（含 ComboBox、ComboGrid、日期及年月）與 FabGrid 儲存格編輯器、搜尋列的焦點底色均延伸至右側圖示下方。FabGrid 單行文字編輯器預設顯示清除鈕，清除後可按 Esc 取消或照常提交。EditBox 設定 `readonly: true` 時，預設底色為 `#E2E2E2`，聚焦後維持原色，仍可選取及複製文字。單獨設定 `editable: false` 時保留焦點底色與下拉選值功能。
 
 ## 實驗性 fabLoader
 

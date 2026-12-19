@@ -250,12 +250,16 @@ export function createMenuButtonFactory(
       self._fire('Hide', { menu: self.menu, originalEvent: args.originalEvent || null });
     };
     this._onMenuClick = function(args) {
+      var active;
       self._fire('MenuClick', {
         menu: self.menu,
         item: args.item,
         originalEvent: args.originalEvent || null
       });
-      self.hostElement.focus();
+      active = document.activeElement;
+      if (!self._destroyed && self.menu.hostElement.contains(active)) {
+        self.hostElement.focus();
+      }
     };
     this.button.on('click', this._onTriggerClick);
     this.addEventListener(this.hostElement, this._options.showEvent, this._onShowEvent);

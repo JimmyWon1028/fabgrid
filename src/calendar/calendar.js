@@ -1,8 +1,9 @@
 import {
   DatePopup,
+  createDatePopupDay,
   findDatePopupTheme,
   normalizeDatePopupTheme
-} from '../editbox/date-popup.js?v=20260725-remove-mono-variants-v1';
+} from '../editbox/date-popup.js?v=20261218-lunar-v1';
 
 var CALENDAR_THEMES = [
   'default', 'bootstrap', 'cupertino', 'material', 'material-blue',
@@ -114,7 +115,8 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
       Object.prototype.hasOwnProperty.call(suppliedOptions, 'year') ||
       Object.prototype.hasOwnProperty.call(suppliedOptions, 'month')
     ) {
-      viewDate = new Date(
+      viewDate = createDatePopupDay(
+        true,
         Object.prototype.hasOwnProperty.call(suppliedOptions, 'year') ?
           this.options.year :
           viewDate.getFullYear(),
@@ -154,7 +156,7 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
     if (value) options.locale = value;
     value = host.getAttribute('theme');
     if (value) options.theme = value;
-    ['fit', 'border', 'showWeek', 'showLunar'].forEach(function(name) {
+    ['fit', 'border', 'showWeek', 'showLunar', 'showPreviousWeek'].forEach(function(name) {
       var parsed = calendarBooleanAttribute(host, name);
       if (parsed != null) options[name] = parsed;
     });
@@ -171,6 +173,8 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
     this.options.current = cloneCalendarDate(this.options.current);
     this.options.showWeek = this.options.showWeek === true;
     this.options.showLunar = this.options.showLunar === true;
+    this.options.showPreviousWeek = this.options.showPreviousWeek === true;
+    if (!Array.isArray(this.options.holidays)) this.options.holidays = null;
     this.options.fit = this.options.fit === true;
     this.options.border = this.options.border !== false;
     [
@@ -192,6 +196,9 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
 
   FabCalendar.prototype._createPopup = function() {
     var self = this;
+    var lastYear;
+    var lastMonth;
+    var hadHolidays = false;
     this._popup = new DatePopup({
       embedded: true,
       embeddedHost: this.hostElement,
@@ -204,6 +211,8 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
       firstDay: this.options.firstDay,
       showWeek: this.options.showWeek,
       showLunar: this.options.showLunar,
+      holidays: this.options.holidays,
+      showPreviousWeek: this.options.showPreviousWeek,
       weekNumberHeader: this.options.weekNumberHeader,
       locale: this.options.locale,
       yearText: this.options.yearText,
@@ -232,6 +241,12 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
         });
       },
       onNavigate: function(year, month) {
+        //2026.12.17 by codex, Ignore the provisional view and same-month repaints during holiday loading.
+        var loading = hadHolidays || !!self.options.holidays;
+        hadHolidays = !!self.options.holidays;
+        if (loading && (!self._popup || (lastYear === year && lastMonth === month))) return;
+        lastYear = year;
+        lastMonth = month;
         self.options.year = year;
         self.options.month = month;
         self._fire('Navigate', { year: year, month: month });
@@ -257,6 +272,8 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
       firstDay: this.options.firstDay,
       showWeek: this.options.showWeek,
       showLunar: this.options.showLunar,
+      holidays: this.options.holidays,
+      showPreviousWeek: this.options.showPreviousWeek,
       weekNumberHeader: this.options.weekNumberHeader,
       locale: this.options.locale,
       yearText: this.options.yearText,
@@ -330,17 +347,31 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
   };
 
   FabCalendar.prototype.setOptions = function(options) {
+    var changeView;
+    var earlyView;
     options = options || {};
+    //2026.12.17 by codex, Repaint annotations once without resetting custom labels or resizing.
+    var annotationsOnly = (this.options.holidays || Array.isArray(options.holidays)) &&
+      Object.keys(options).every(function(key) {
+        return key === 'holidays' || key === 'showLunar' || key === 'showPreviousWeek';
+      });
     assignCalendarOptions(this.options, options);
-    this._normalizeOptions(options);
+    this._normalizeOptions(annotationsOnly ? this.options : options);
+    if (annotationsOnly) return this._syncPopupOptions();
+    changeView = !Object.prototype.hasOwnProperty.call(options, 'current') &&
+      (Object.prototype.hasOwnProperty.call(options, 'year') || Object.prototype.hasOwnProperty.call(options, 'month'));
+    if (changeView && (this.options.showPreviousWeek || this.options.holidays)) {
+      this._popup.viewDate = createDatePopupDay(true, this.options.year, this.options.month - 1, 1);
+      changeView = false;
+    } else if (changeView && (this.options.year < 100 || this._popup.viewDate.getFullYear() < 100)) {
+      //2026.12.18 by codex, Preserve the requested early year across the existing Navigate callback during option sync.
+      earlyView = createDatePopupDay(true, this.options.year, this.options.month - 1, 1);
+    }
     this._syncPopupOptions();
     if (Object.prototype.hasOwnProperty.call(options, 'current')) {
       this.moveTo(this.options.current);
-    } else if (
-      Object.prototype.hasOwnProperty.call(options, 'year') ||
-      Object.prototype.hasOwnProperty.call(options, 'month')
-    ) {
-      this._popup.viewDate = new Date(this.options.year, this.options.month - 1, 1);
+    } else if (changeView) {
+      this._popup.viewDate = earlyView || new Date(this.options.year, this.options.month - 1, 1);
       this._popup.render();
     }
     this.resize(null, true);
@@ -420,6 +451,8 @@ export function createCalendarFactory(Control, registerControl, unregisterContro
     border: true,
     showWeek: false,
     showLunar: false,
+    holidays: null,
+    showPreviousWeek: false,
     weekNumberHeader: '',
     firstDay: 0,
     weeks: null,

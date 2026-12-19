@@ -602,6 +602,9 @@ export function createTreeFactory(Control, registerControl, unregisterControl) {
     var isClosed = node.state === 'closed';
     var formatted;
     item.className = 'fui-tree-item';
+    //2026.12.17 by codex, Store recursive tree state on the owning item, outside formatter content.
+    if (this._options.lines) item.classList.add('fui-tree-item-lines');
+    if (this._options.fitWidth) item.classList.add('fui-tree-item-fit');
     item.setAttribute('role', 'none');
     row.className = 'fui-tree-node';
     row.setAttribute('role', 'treeitem');

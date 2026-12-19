@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>FabUI alert and confirmation sizing</title>
+<link rel="icon" href="data:,">
+<pre id="result">Running</pre>
+<script type="module">
+  const result = document.getElementById('result');
+  const min = new URLSearchParams(location.search).has('min');
+  const base = min ? '../dist/fabui.min' : '../src/fabui';
+  const errors = [];
+  window.addEventListener('error', event => errors.push(event.message));
+  async function stylesheet(url) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+      link.href = url + '?v=20261219-messager-title-v1';
+    await new Promise((resolve, reject) => {
+      link.onload = resolve;
+      link.onerror = () => reject(Error(url));
+      document.head.append(link);
+    });
+    return link;
+  }
+  const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  function luminance(color) {
+    const [r, g, b] = color.match(/\d+/g).map(number => {
+      const value = Number(number) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  try {
+    await stylesheet(base + '.css');
+    const ui = (await import(base + '.js?v=20261219-alert-size-v1')).default || window.fabui;
+    const options = {
+      title: '對話框', msg: '你確定要使用 [metro-orange]?', html: true, border: 'thin',
+      closable: false, icon: 'question', ok: '確定', cancel: '取消', animate: false
+    };
+    const rows = [];
+    let lowestContrast = Infinity;
+    for (const theme of ui.Messager.themes) {
+      const sheet = await stylesheet(min ? '../dist/theme/fabui.' + theme + '.min.css' : '../src/theme/fabgrid.' + theme + '.css');
+      const check = (ok, label) => { if (!ok) throw Error(theme + ' ' + label); };
+      function checkHeader(dialog) {
+        const bg = getComputedStyle(dialog.header()).backgroundColor;
+        const fg = getComputedStyle(dialog.titleElement).color;
+        check(bg === getComputedStyle(dialog.window()).borderTopColor, 'header background ' + bg);
+        const ratio = (luminance(bg) + 0.05) / (luminance(fg) + 0.05);
+        const contrast = Math.max(ratio, 1 / ratio);
+        check(contrast >= 4.5, 'title contrast ' + contrast);
+        lowestContrast = Math.min(lowestContrast, contrast);
+      }
+      function measure(type, extra) {
+        const dialog = ui.Messager[type]({ ...options, ...extra });
+        checkHeader(dialog);
+        const el = dialog.window();
+        const icon = el.querySelector('.fui-messager-icon')?.getBoundingClientRect();
+        const msg = el.querySelector('.fui-messager-message').getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const w = document.documentElement.clientWidth;
+        const h = document.documentElement.clientHeight;
+        check(el.querySelectorAll('.fui-messager-buttons > .fui-button').length === (type === 'alert' ? 1 : 2), type + ' actions');
+        if (extra.icon === '') check(!icon, 'no icon');
+        else check(icon.width === 32 && icon.height === 32 && msg.left - icon.right === 14, 'icon layout');
+        check(Math.abs(2 * r.x + r.width - w) <= 1 && Math.abs(2 * r.y + r.height - h) <= 1, 'center');
+        check(r.width <= w && r.height <= h, 'viewport');
+        check(dialog.body().scrollWidth <= dialog.body().clientWidth, 'horizontal overflow');
+        if (dialog.body().scrollHeight > dialog.body().clientHeight) {
+          check(getComputedStyle(dialog.body()).overflowY === 'auto', 'vertical scroll');
+        }
+        ui.Messager.close(dialog);
+        return [r.width, r.height];
+      }
+      const sizes = ['confirm', 'alert'].map(type => {
+        const small = measure(type, { msg: 'OK?' });
+        const sample = measure(type, { icon: type === 'alert' ? 'info' : 'question' });
+        const fixed = measure(type, { width: 360, height: 180 });
+        const multi = measure(type, { html: false, msg: 'A\nB\nC\nD', icon: 'warning' });
+        const long = measure(type, { msg: '需換行的長訊息'.repeat(500), icon: 'error' });
+        if (document.documentElement.clientWidth >= 400) {
+          check(small[0] === 240 && sample[0] > small[0] && sample[0] < 360, type + ' intrinsic widths');
+          check(fixed[0] === 360 && fixed[1] === 180, type + ' explicit dimensions');
+          check(multi[1] > sample[1] && long[1] > multi[1], type + ' wrapped height');
+        }
+        return [small, sample, multi, long].map(pair => pair.join('×')).join(' / ');
+      });
+      check(sizes[0] === sizes[1], 'confirm and alert sizes ' + sizes.join(' vs '));
+      const plain = measure('alert', { icon: '', msg: 'OK' });
+      check(plain[0] === Math.min(240, document.documentElement.clientWidth), 'plain alert width');
+      const prompt = ui.Messager.prompt(options);
+      checkHeader(prompt);
+      ui.Messager.close(prompt);
+      const progress = ui.Messager.progress({ title: 'Progress', interval: 0, animate: false });
+      checkHeader(progress);
+      ui.Messager.progress('close');
+      const host = document.body.appendChild(document.createElement('div'));
+      const win = new ui.Window(host, { title: 'Window', border: 'thin', animate: false });
+      check(getComputedStyle(win.header()).backgroundColor === 'rgba(0, 0, 0, 0)', 'regular window unchanged');
+      win.dispose();
+      host.remove();
+      rows.push(theme + ' ' + sizes[1]);
+      sheet.remove();
+    }
+    for (const type of ['confirm', 'alert']) {
+      const dialog = ui.Messager[type](options);
+      const initial = dialog.window().getBoundingClientRect();
+      await frame();
+      await frame();
+      const rect = dialog.window().getBoundingClientRect();
+      if (rect.width !== initial.width || rect.height !== initial.height) throw Error('Unstable opening size');
+      ui.Messager.close(dialog);
+      await frame();
+    }
+    if (errors.length) throw Error(errors.join(', '));
+    result.textContent = 'PASS ' + (min ? 'min' : 'source') + ' ' + rows.length + ' themes, minimum title contrast ' +
+      lowestContrast.toFixed(2) + '\n' + rows.join('\n');
+  } catch (error) {
+    result.textContent = 'FAIL ' + error.stack;
+  }
+</script>
+</html>

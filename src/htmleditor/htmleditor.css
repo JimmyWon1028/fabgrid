@@ -1,7 +1,7 @@
 .fui-html-editor,
-.fui-html-editor *,
+.fui-html-editor :where([class^="fui-html-editor-"], [class*=" fui-html-editor-"]),
 .fui-html-editor-popup,
-.fui-html-editor-popup * {
+.fui-html-editor-popup :where([class^="fui-html-editor-"], [class*=" fui-html-editor-"]) {
   box-sizing: border-box;
 }
 
@@ -132,51 +132,44 @@
   pointer-events: none;
 }
 
-.fui-html-editor-editable h1,
-.fui-html-editor-editable h2,
-.fui-html-editor-editable h3,
-.fui-html-editor-editable h4,
-.fui-html-editor-editable h5,
-.fui-html-editor-editable h6,
-.fui-html-editor-editable p,
-.fui-html-editor-editable blockquote,
-.fui-html-editor-editable pre {
+.fui-html-editor-editable .fui-html-editor-block {
   margin-top: 0;
   margin-bottom: 0.75em;
 }
 
-.fui-html-editor-editable blockquote {
+.fui-html-editor-editable blockquote.fui-html-editor-block {
   padding-left: 12px;
   border-left: 4px solid var(--fui-html-editor-border);
   color: color-mix(in srgb, var(--fui-html-editor-text), transparent 25%);
 }
 
-.fui-html-editor-editable pre {
+.fui-html-editor-editable pre.fui-html-editor-block {
   padding: 9px;
   overflow: auto;
   background: var(--fui-html-editor-toolbar-bg);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.fui-html-editor-editable table {
+.fui-html-editor-editable .fui-html-editor-table {
   border-collapse: collapse;
 }
 
-.fui-html-editor-editable th,
-.fui-html-editor-editable td {
+.fui-html-editor-table > :where(thead, tbody, tfoot) > tr > :is(th, td) {
+  box-sizing: border-box;
   min-width: 44px;
   padding: 5px 8px;
   border: 1px solid var(--fui-html-editor-border);
 }
 
-.fui-html-editor-editable img,
-.fui-html-editor-editable video,
-.fui-html-editor-editable iframe {
+.fui-html-editor-editable .fui-html-editor-image,
+.fui-html-editor-media > video,
+.fui-html-editor-media > iframe {
+  box-sizing: border-box;
   max-width: 100%;
 }
 
-.fui-html-editor-editable iframe,
-.fui-html-editor-editable video {
+.fui-html-editor-media > iframe,
+.fui-html-editor-media > video {
   width: min(100%, 560px);
   aspect-ratio: 16 / 9;
   border: 0;
@@ -228,8 +221,8 @@
   opacity: 0.65;
 }
 
-.fui-html-editor-disabled .fui-html-editor-editable,
-.fui-html-editor-readonly .fui-html-editor-editable {
+.fui-html-editor-disabled > .fui-html-editor-area > .fui-html-editor-editable,
+.fui-html-editor-readonly > .fui-html-editor-area > .fui-html-editor-editable {
   background: var(--fui-control-disabled-bg, #f5f5f5);
 }
 
@@ -377,7 +370,7 @@
   line-height: 1.5;
 }
 
-.fui-html-editor-help p {
+.fui-html-editor-help > p {
   margin: 0;
 }
 
@@ -385,32 +378,28 @@
   position: fixed;
   z-index: 9890000;
   inset: 0;
+  overscroll-behavior: none;
   width: 100% !important;
   height: 100% !important;
   border: 0;
   border-radius: 0;
 }
 
-.fui-html-editor-fullscreen .fui-html-editor-area {
+.fui-html-editor-fullscreen > .fui-html-editor-area {
   display: flex;
   flex: 1 1 auto;
 }
 
-.fui-html-editor-fullscreen .fui-html-editor-editable,
-.fui-html-editor-fullscreen .fui-html-editor-code {
+.fui-html-editor-fullscreen > .fui-html-editor-area > .fui-html-editor-editable,
+.fui-html-editor-fullscreen > .fui-html-editor-area > .fui-html-editor-code {
   width: 100%;
   height: auto !important;
   max-height: none;
   flex: 1 1 auto;
 }
 
-.fui-html-editor-fullscreen .fui-html-editor-resize {
+.fui-html-editor-fullscreen > .fui-html-editor-resize {
   display: none;
-}
-
-html.fui-html-editor-page-fullscreen,
-body.fui-html-editor-page-fullscreen {
-  overflow: hidden !important;
 }
 
 @media (max-width: 640px) {

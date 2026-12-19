@@ -946,7 +946,7 @@
 
     closeButton = document.createElement("button");
     closeButton.type = "button";
-    closeButton.className = "lookup-popup-icon-button icon-close";
+    closeButton.className = "lookup-popup-icon-button fui-icon icon-close";
     headerControls.appendChild(closeButton);
     header.appendChild(title);
     header.appendChild(headerControls);
@@ -969,15 +969,15 @@
 
     clearButton = document.createElement("a");
     clearButton.href = "javascript:void(0)";
-    clearButton.className = "lookup-popup-button icon-clear";
+    clearButton.className = "lookup-popup-button fui-icon icon-clear";
 
     cancelButton = document.createElement("a");
     cancelButton.href = "javascript:void(0)";
-    cancelButton.className = "lookup-popup-button icon-remove";
+    cancelButton.className = "lookup-popup-button fui-icon icon-remove";
 
     okButton = document.createElement("a");
     okButton.href = "javascript:void(0)";
-    okButton.className = "lookup-popup-button icon-check";
+    okButton.className = "lookup-popup-button fui-icon icon-check";
 
     footer.appendChild(clearButton);
     footer.appendChild(cancelButton);

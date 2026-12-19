@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ComboGrid source Demo</title>
-  <link rel="stylesheet" href="../src/fabui.css?v=20261030-combogrid-borders-v5">
+  <link rel="stylesheet" href="../src/fabui.css?v=20261218-combogrid-scroll-v1">
   <script src="./js/theme-loader.js?v=20260731-tree-icons-v1"></script>
   <style>
     body { margin: 24px; font: 14px sans-serif; }
@@ -35,7 +35,7 @@
     <p id="keys">背景 keydown 次數：0</p>
   </main>
   <script type="module">
-    import fabui from '../src/fabui.js?v=20261030-combogrid-clear-state-v4';
+    import fabui from '../src/fabui.js?v=20261218-combogrid-scroll-v1';
     var data = Array.from({ length: 80 }, function(_, i) {
       return { item: String(i + 1).padStart(3, '0'), po: 'PO-2026-' + (1000 + i), ipn: 'IPN-' + (3000 + i), dateCode: '2644' };
     });

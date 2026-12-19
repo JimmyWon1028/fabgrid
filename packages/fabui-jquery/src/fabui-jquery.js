@@ -317,7 +317,24 @@ export function createFabUiJQuery($, fabui) {
     function create(element, options) {
       var resolved = assign({}, definition.defaults || {}, elementOptions(element), options || {});
       if (pluginName === 'layout') normalizeLayoutOptions(element, resolved);
-      var instance = new Constructor(element, resolved);
+      var instance;
+      //2026.12.17 by codex, Identify programmatic dialogs before Window measures the footer and fires onOpen.
+      if (pluginName === 'dialog' && resolved.footer && resolved.footer.nodeType === 1 &&
+        (resolved.border === true || resolved.border == null)) {
+        var original = element.getAttribute('data-fabui');
+        var declaration = original ? original + ' dialog' : 'dialog';
+        element.setAttribute('data-fabui', declaration);
+        try {
+          instance = new Constructor(element, resolved);
+        } finally {
+          if (element.getAttribute('data-fabui') === declaration) {
+            if (original == null) element.removeAttribute('data-fabui');
+            else element.setAttribute('data-fabui', original);
+          }
+        }
+      } else {
+        instance = new Constructor(element, resolved);
+      }
       setData(element, dataKey, instance);
       $(element).triggerHandler('initialized.' + pluginName, [instance]);
       return instance;

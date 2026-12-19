@@ -1,0 +1,118 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FabUI interaction regression</title>
+<style>
+  #result { position:sticky; top:0; z-index:1; background:white; white-space:pre-wrap; max-width:1120px; height:15px }
+  #outer { position:relative; top:43px }
+  #work { gap:20px; align-items:start }
+  #work > div { width:360px; height:300px }
+  #items { height:100px; overflow:auto }
+  #items > div, #bin { height:48px; border:1px solid gray }
+  #width { box-sizing:content-box; padding:4px 9px; border:2px solid; width:160px; height:22px }
+</style>
+<pre id="result">Running</pre>
+<div id="outer" data-fabui="tabs" data-options="width:1030,height:546">
+  <div title="Design">
+    <div data-fabui="layout" data-options="fit:true,bodyPadding:0">
+      <div data-region="center" data-options="border:false,noheader:true">
+        <div data-fabui="layout" data-options="fit:true,bodyPadding:0">
+          <div data-region="north" data-options="height:310,split:true,noheader:true">
+            <div id="a" data-fabui="tabs" data-options="fit:true,tabWidth:135"
+                 data-drag-group="designer" data-draggable="true">
+              <div title="主資料" data-draggable="false"></div>
+              <div title="BILL/SHIP" data-draggable="false"></div>
+              <div title="出口報關" data-draggable="false"></div>
+              <div title="其他" data-draggable="false"></div>
+            </div>
+          </div>
+          <div data-region="center" data-options="noheader:true">
+            <div id="b" data-fabui="tabs" data-options="fit:true,tabPosition:'bottom'"
+                 data-drag-group="designer" data-draggable="true">
+              <div title="出貨明細" data-draggable="true"></div>
+              <div title="Grid 2" data-draggable="true"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="work" hidden>
+  <div>
+    <button id="open">Prompt</button>
+    <div id="items">
+      <div id="item"><span>Move</span></div><div id="dest">Second</div>
+      <div id="clipped">Third</div>
+    </div>
+    <div id="bin">Remove</div>
+    <input id="width" value="Input">
+  </div>
+  <div id="holder"><div id="properties"></div></div>
+</div>
+<script type="module">
+  const path = new URLSearchParams(location.search).has('min') ? '../dist/fabui.min' : '../src/fabui';
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = path + '.css';
+  await new Promise(resolve => { link.onload = resolve; document.head.append(link); });
+  const ui = (await import(path + '.js')).default || window.fabui;
+  const log = [];
+  const get = id => document.getElementById(id);
+  const preview = get('outer');
+  const report = ui.Parser.parse(preview, { safe:true });
+  if (report.errors.length) throw report.errors[0].error;
+  const groups = ['a','b'].map(id => ui.Tabs.getControl(get(id)));
+  const state = window.fixture = { ui, groups, log, custom:true, native:[], overs:[] };
+  for (const tabs of groups) {
+    tabs.on('dragStart', () => log.push('start'));
+    tabs.on('dragOver', e => {
+      state.overs.push([groups.indexOf(tabs),e.targetIndex,e.position,e.originalEvent.type]);
+      log.push('over');
+      if (state.reject === 'over') return false;
+    });
+    tabs.on('beforeDrop', e => {
+      log.push('before');
+      if (state.reject === 'before') e.cancel = true;
+      if (state.custom) e.move = false;
+    });
+    tabs.on('drop', e => {
+      log.push('drop');
+      state.drop = e;
+    });
+    tabs.on('dragcancel', () => log.push('cancel'));
+    tabs.on('dragend', () => log.push('end'));
+  }
+  const trace = [];
+  function reportDrag(e) {
+    if (e.type === 'dragstart') trace.length = state.native.length = state.overs.length = 0;
+    const group = e.target.closest?.('#a,#b')?.id || '-';
+    const target = group + (e.target.closest?.('.fui-tabs-header') ? '-header' : '');
+    const key = e.type + '/' + target;
+    state.native.push({ key, trusted:e.isTrusted, x:e.clientX, y:e.clientY });
+    if (trace.at(-1)?.key === key) return;
+    trace.push({ key, value:key + '(' + e.clientX + ',' + e.clientY + ')' });
+    const d = state.drop;
+    const status = d ? 'Drop ' + groups.indexOf(d.sourceTabs) + ' → ' + groups.indexOf(d.targetTabs) +
+      ' ' + d.position + ' ' + d.insertIndex : e.type === 'dragend' ? 'Cancelled' : 'Dragging';
+    get('result').textContent = status + ' | ' + trace.map(t => t.value).join(' ');
+  }
+  for (const name of ['dragstart','dragenter','dragleave','dragover','drop','dragend','keydown']) {
+    document.addEventListener(name, e => {
+      if (name === 'dragstart') state.drop = null;
+      if (name !== 'keydown') reportDrag(e);
+      if (name === 'dragover' && log.at(-1) === 'native-dragover') return;
+      log.push('native-' + name);
+    }, true);
+  }
+  state.showWork = () => {
+    ui.Parser.dispose(preview);
+    preview.remove();
+    get('work').hidden = false;
+    get('work').style.display = 'flex';
+    get('open').onclick = () => ui.Messager.prompt({
+      title:'Label', value:state.value, selectOnOpen:state.select, height:'auto',
+      fn(value) { log.push(value); }
+    });
+  };
+  get('result').textContent = 'PASS ready';
+</script>

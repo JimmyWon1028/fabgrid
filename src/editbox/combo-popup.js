@@ -25,6 +25,42 @@ function resolveComboPopupElement(element) {
   return typeof element === 'string' ? document.querySelector(element) : element;
 }
 
+//2026.12.18 by codex, Either portal can appear first. Only lower an overlapping tooltip of the open ComboBox.
+export function syncComboPopupTooltipLayer(tooltip) {
+  var popup = activeComboPopup;
+  if (!popup || popup.constructor !== ComboPopup || !popup.options.openClassHost) return;
+  var host = resolveComboPopupElement(popup.options.openClassHost);
+  var previous = popup._tooltipLayer;
+  if (tooltip && !tooltip.hostElement.contains(host) && (!previous || previous.tip !== tooltip.tipElement)) return;
+
+  //2026.12.18 by codex, Preserve a newer layer supplied by the owner during reposition or cleanup.
+  if (previous) {
+    if (previous.tip.style.zIndex === previous.applied) previous.tip.style.zIndex = previous.original;
+    popup._tooltipLayer = null;
+  }
+  if (!popup.visible) return;
+  while (host) {
+    var owner = host.__fabuiTooltip;
+    var tip = owner && owner.tipElement;
+    if (tip && !tip.hidden && tip.isConnected) {
+      var panel = popup.panel.getBoundingClientRect();
+      var overlaps = [tip, owner.arrowOuterElement, owner.arrowElement].some(function(part) {
+        var rect = part.getBoundingClientRect();
+        return rect.left < panel.right && rect.right > panel.left &&
+          rect.top < panel.bottom && rect.bottom > panel.top;
+      });
+      if (!overlaps) return;
+      var level = parseInt(window.getComputedStyle(popup.panel).zIndex, 10);
+      if (parseInt(window.getComputedStyle(tip).zIndex, 10) >= level) {
+        popup._tooltipLayer = { tip: tip, original: tip.style.zIndex, applied: String(level - 1) };
+        tip.style.zIndex = popup._tooltipLayer.applied;
+      }
+      return;
+    }
+    host = host.parentElement;
+  }
+}
+
 function normalizeComboPopupTheme(value) {
   var theme = String(value == null ? '' : value).trim().toLowerCase();
   if (theme === 'pepper') theme = 'pepper-grinder';
@@ -153,8 +189,12 @@ ComboPopup.prototype._bind = function() {
     if (self.options.closeOnSelect) self.hide();
   };
   this._onPanelMouseOver = function(event) {
+    if (self._waitForMouseMove && event.type !== 'mousemove') return;
     var element = event.target.closest('.fui-combobox-item');
+    var waiting = self._waitForMouseMove;
+    self._waitForMouseMove = false;
     if (!element || element.classList.contains('fui-combobox-item-disabled')) {
+      if (waiting) self.setActiveIndex(-1, 'pointer');
       return;
     }
     self.setActiveIndex(
@@ -172,15 +212,26 @@ ComboPopup.prototype._bind = function() {
   this._onDocumentKeyDown = function(event) {
     if (event.key === 'Escape' && self.visible) {
       event.preventDefault();
-      self.hide();
+      self.hide(event.key);
     }
   };
-  this._onWindowChange = function() {
-    if (self.visible) self.position();
+  this._onWindowChange = function(event) {
+    if (!self.visible || event.target === self.panel) return;
+    self.position();
+    if (event.type === 'resize' && self.constructor === ComboPopup) {
+      self._scrollItemIntoView(self.panel.querySelector('.fui-combobox-item-active') ||
+        self.panel.querySelector('.fui-combobox-item-selected'));
+    }
   };
   this.panel.addEventListener('mousedown', this._onPanelMouseDown);
   this.panel.addEventListener('click', this._onPanelClick);
   this.panel.addEventListener('mouseover', this._onPanelMouseOver);
+};
+
+//2026.12.17 by codex, Only the keyboard-selected list waits for actual motion after replacing its rows.
+ComboPopup.prototype._deferHoverUntilMove = function() {
+  this._waitForMouseMove = true;
+  this.panel.addEventListener('mousemove', this._onPanelMouseOver, { once: true });
 };
 
 ComboPopup.prototype._bindOpenEvents = function() {
@@ -338,7 +389,20 @@ ComboPopup.prototype.render = function() {
     empty.textContent = this.options.emptyText || '';
     this.panel.appendChild(empty);
   }
+  if (this.visible) this.position();
   return this;
+};
+
+//2026.12.18 by codex, Reveal the nearest edge inside the positioned list without scrolling its ancestors.
+ComboPopup.prototype._scrollItemIntoView = function(item) {
+  if (!item || !this.visible) return;
+  var panel = this.panel;
+  var top = item.offsetTop;
+  var bottom = top + item.offsetHeight;
+  if (top < panel.scrollTop) panel.scrollTop = top;
+  else if (bottom > panel.scrollTop + panel.clientHeight) {
+    panel.scrollTop = Math.min(top, bottom - panel.clientHeight);
+  }
 };
 
 ComboPopup.prototype.setActiveIndex = function(index, reason) {
@@ -351,14 +415,14 @@ ComboPopup.prototype.setActiveIndex = function(index, reason) {
     this.activeIndex = -1;
     return this;
   }
-  next = Math.max(0, Math.min(this.items.length - 1, Number(index) || 0));
+  next = index === -1 ? -1 : Math.max(0, Math.min(this.items.length - 1, Number(index) || 0));
   attempts = 0;
   while (this.items[next] && this.items[next].disabled &&
     attempts < this.items.length) {
     next = (next + 1) % this.items.length;
     attempts += 1;
   }
-  if (this.items[next].disabled) next = -1;
+  if (this.items[next] && this.items[next].disabled) next = -1;
   this.activeIndex = next;
   elements = this.panel.querySelectorAll('.fui-combobox-item');
   Array.prototype.forEach.call(elements, function(candidate, itemIndex) {
@@ -370,9 +434,7 @@ ComboPopup.prototype.setActiveIndex = function(index, reason) {
   element = this.panel.querySelector(
     '.fui-combobox-item[data-index="' + next + '"]'
   );
-  if (element && element.scrollIntoView) {
-    element.scrollIntoView({ block: 'nearest' });
-  }
+  this._scrollItemIntoView(element);
   item = this.items[next] || null;
   if (typeof this.options.onActiveChange === 'function') {
     this.options.onActiveChange(next, item, reason || 'api', this);
@@ -433,17 +495,21 @@ ComboPopup.prototype.show = function() {
 
 ComboPopup.themes = COMBO_POPUP_THEMES.slice();
 
-ComboPopup.prototype.hide = function() {
+ComboPopup.prototype.hide = function(reason) {
   var openClassHost;
   if (!this.visible) return this;
+  this.panel.classList.remove('fui-combobox-panel-keyboard');
+  this._waitForMouseMove = false;
+  this.panel.removeEventListener('mousemove', this._onPanelMouseOver);
   this.visible = false;
   this.activeIndex = -1;
   this.panel.hidden = true;
   this._unbindOpenEvents();
+  if (this._tooltipLayer) syncComboPopupTooltipLayer();
   if (activeComboPopup === this) activeComboPopup = null;
   openClassHost = resolveComboPopupElement(this.options.openClassHost);
   if (openClassHost) openClassHost.classList.remove('fui-combobox-open');
-  if (typeof this.options.onHide === 'function') this.options.onHide(this);
+  if (typeof this.options.onHide === 'function') this.options.onHide(this, reason);
   return this;
 };
 
@@ -488,7 +554,7 @@ ComboPopup.prototype.handleKeyDown = function(event, options) {
   }
   if (key === 'Escape') {
     event.preventDefault();
-    this.hide();
+    this.hide(key);
     return true;
   }
   return false;
@@ -514,16 +580,24 @@ ComboPopup.prototype.position = function() {
   var viewportTop;
   var viewportWidth;
   var viewportHeight;
+  var above;
+  var below;
+  var limit;
+  var minHeight;
+  var maxHeight;
   if (!this.visible || !anchor) return this;
   rect = anchor.getBoundingClientRect();
   viewportLeft = window.pageXOffset;
   viewportTop = window.pageYOffset;
   viewportWidth = document.documentElement.clientWidth;
   viewportHeight = document.documentElement.clientHeight;
-  width = this.options.panelWidth == null ?
-    rect.width :
-    parseFloat(this.options.panelWidth) || rect.width;
-  if (this.options.fitContent) {
+  //2026.12.16 by codex, Resolve relative widths against the live anchor before applying bounds and alignment.
+  width = parseFloat(this.options.panelWidth);
+  if (typeof this.options.panelWidth === 'string' && /%\s*$/.test(this.options.panelWidth)) {
+    width = rect.width * width / 100;
+  }
+  width = width || rect.width;
+  if (this.options.fitContent || this.options.panelWidth === 'auto') {
     width = Math.max(width, this.measureContentWidth());
   }
   if (this.options.panelMinWidth != null) {
@@ -539,17 +613,21 @@ ComboPopup.prototype.position = function() {
     comboPopupCssSize(this.options.panelHeight, 300);
   this.panel.style.minWidth = comboPopupCssSize(this.options.panelMinWidth, null);
   this.panel.style.maxWidth = comboPopupCssSize(this.options.panelMaxWidth, null);
-  this.panel.style.minHeight = comboPopupCssSize(this.options.panelMinHeight, null);
-  this.panel.style.maxHeight = comboPopupCssSize(this.options.panelMaxHeight, null);
+  //2026.12.18 by codex, Bound the measured list before choosing a side, including wrapped rows and groups.
+  above = Math.max(0, Math.floor(rect.top - 6));
+  below = Math.max(0, Math.floor(viewportHeight - rect.bottom - 6));
+  limit = (this.options.panelValign === 'top' ? above : Math.max(above, below)) + 'px';
+  minHeight = comboPopupCssSize(this.options.panelMinHeight, null);
+  maxHeight = comboPopupCssSize(this.options.panelMaxHeight, null);
+  if (maxHeight && maxHeight !== 'none') limit = 'min(' + maxHeight + ', ' + limit + ')';
+  this.panel.style.maxHeight = limit;
+  this.panel.style.minHeight = minHeight ? 'min(' + minHeight + ', ' + limit + ')' : '';
   height = this.panel.offsetHeight;
   left = this.options.panelAlign === 'right' ?
     rect.right + viewportLeft - width :
     rect.left + viewportLeft;
   top = rect.bottom + viewportTop;
-  if (this.options.panelValign === 'top' ||
-    (this.options.panelValign === 'auto' &&
-      rect.bottom + height > viewportHeight &&
-      rect.top > height)) {
+  if (this.options.panelValign === 'top' || (height > below && above > below)) {
     top = rect.top + viewportTop - height;
   }
   if (left + width > viewportLeft + viewportWidth - 6) {
@@ -561,6 +639,7 @@ ComboPopup.prototype.position = function() {
   if (left < viewportLeft + 6) left = viewportLeft + 6;
   this.panel.style.left = Math.round(left) + 'px';
   this.panel.style.top = Math.round(top) + 'px';
+  syncComboPopupTooltipLayer();
   return this;
 };
 

@@ -115,6 +115,10 @@ export function normalizePropertyEditor(editor) {
   if (!editor) return null;
   result = typeof editor === 'string' ? { type: editor } : propertyGridAssign({}, editor);
   type = String(result.type || 'text').toLowerCase();
+  if (type === 'multiline') {
+    type = 'text';
+    result.options = propertyGridAssign({ multiline: true }, result.options);
+  }
   if (type === 'textbox') type = 'text';
   if (type === 'numberbox' || type === 'numeric') type = 'number';
   if (type === 'datebox' || type === 'calendar') type = 'date';
@@ -151,11 +155,19 @@ function propertyGridValueEqual(first, second) {
   return false;
 }
 
-export function createPropertyGridFactory(Control, registerControl, unregisterControl, EditBox) {
+export function createPropertyGridFactory(Control, registerControl, unregisterControl, EditBox, Resizable) {
   var defaults = {
     width: 'auto',
     height: 'auto',
     fit: false,
+    fitColumns: null,
+    singleSelect: true,
+    toggleBooleanOnDblClick: false,
+    rowStyler: null,
+    onEndEdit: null,
+    onCollapseGroup: null,
+    onExpandGroup: null,
+    onResizeColumn: null,
     border: true,
     showHeader: true,
     showGroup: false,
@@ -213,6 +225,10 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     Control.call(this);
     this._listeners = {};
     this._selectedIndex = -1;
+    this._selection = new Set();
+    this._grips = [];
+    this._widths = null;
+    this._loading = false;
     this._editingIndex = -1;
     this._editor = null;
     this._editorElement = null;
@@ -228,6 +244,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       className: this.hostElement.getAttribute('class'),
       style: this.hostElement.getAttribute('style'),
       role: this.hostElement.getAttribute('role'),
+      busy: this.hostElement.getAttribute('aria-busy'),
       ariaLabel: this.hostElement.getAttribute('aria-label')
     };
     this._themeSource = this.hostElement.parentElement || document.body;
@@ -259,7 +276,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     if (value) result.url = value;
     value = host.getAttribute('aria-label');
     if (value) result.ariaLabel = value;
-    ['fit', 'border', 'showHeader', 'showGroup', 'striped', 'editable'].forEach(function(name) {
+    ['fit', 'fitColumns', 'singleSelect', 'border', 'showHeader', 'showGroup', 'striped', 'editable'].forEach(function(name) {
       var attribute = host.getAttribute('data-' + name.replace(/[A-Z]/g, function(letter) {
         return '-' + letter.toLowerCase();
       }));
@@ -270,6 +287,8 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
 
   PropertyGrid.prototype._normalizeOptions = function() {
     this._options.fit = propertyGridBoolean(this._options.fit, false);
+    this._options.fitColumns = propertyGridBoolean(this._options.fitColumns, null);
+    this._options.singleSelect = propertyGridBoolean(this._options.singleSelect, true);
     this._options.border = propertyGridBoolean(this._options.border, true);
     this._options.showHeader = propertyGridBoolean(this._options.showHeader, true);
     this._options.showGroup = propertyGridBoolean(this._options.showGroup, false);
@@ -331,12 +350,18 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     this._table.className = 'fui-propertygrid-table';
     this._head = document.createElement('thead');
     this._body = document.createElement('tbody');
+    this._table.inert = this._loading;
+    this._cols = document.createElement('colgroup');
+    this._table.appendChild(this._cols);
     this._table.appendChild(this._head);
     this._table.appendChild(this._body);
     this.hostElement.appendChild(this._table);
   };
 
   PropertyGrid.prototype._bind = function() {
+    this.addEventListener(this.hostElement, 'pointerdown', function() {
+      this._resizedHeader = null;
+    }.bind(this), true);
     this.addEventListener(this.hostElement, 'click', this._handleClick.bind(this));
     this.addEventListener(this.hostElement, 'dblclick', this._handleDblClick.bind(this));
     this.addEventListener(this.hostElement, 'keydown', this._handleKeyDown.bind(this));
@@ -396,6 +421,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
   };
 
   PropertyGrid.prototype._handleClick = function(event) {
+    if (this._loading) return;
     var groupButton = event.target.closest('.fui-propertygrid-group-toggle');
     var header = event.target.closest('.fui-propertygrid-header-cell');
     var index;
@@ -405,12 +431,21 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       return;
     }
     if (header && this.hostElement.contains(header)) {
+      if (this._resizedHeader === header) {
+        this._resizedHeader = null;
+        return;
+      }
       this._sortByColumn(Number(header.getAttribute('data-column-index')));
       return;
     }
     index = this._rowIndexFromTarget(event.target);
     if (index < 0) return;
     field = this._cellFieldFromTarget(event.target);
+    if (!this._options.singleSelect && this._selection.has(this._rows[index]) &&
+        field !== this._options.valueField && event.detail !== 2) {
+      this.unselectRow(index);
+      return;
+    }
     this.selectRow(index);
     this._invoke('onClickRow', index, this._rows[index]);
     this._emit('clickrow', { index: index, row: this._rows[index], originalEvent: event });
@@ -429,7 +464,11 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     var field;
     if (index < 0) return;
     field = this._cellFieldFromTarget(event.target);
-    this._invoke('onDblClickRow', index, this._rows[index]);
+    if (this._loading) return;
+    var editing = this._editor;
+    var row = this._rows[index];
+    var previous = row[this._options.valueField];
+    var toggle = this._invoke('onDblClickRow', index, row) !== false;
     this._emit('dblclickrow', { index: index, row: this._rows[index], originalEvent: event });
     this._invoke('onDblClickCell', index, field, this._rows[index][field]);
     this._emit('dblclickcell', {
@@ -438,15 +477,30 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       value: this._rows[index][field],
       originalEvent: event
     });
+    if (!toggle || !this._options.toggleBooleanOnDblClick || this._destroyed ||
+        this._editor !== editing || this._rows[index] !== row || row[this._options.valueField] !== previous) return;
+    var definition = normalizePropertyEditor(row.editor);
+    if (!definition || definition.options.disabled || definition.options.readonly) return;
+    var choices = definition.options.data;
+    var fieldName = definition.options.valueField || 'value';
+    if (definition.type !== 'boolean' && !(definition.type === 'combo' && Array.isArray(choices) &&
+        choices.map(function(item) { return String(item[fieldName]); }).filter(Boolean).sort().join(',') === 'false,true')) return;
+    if (this._editingIndex !== index) this.beginEdit(index);
+    if (this._editingIndex !== index) return;
+    var value = this._editor.getValue();
+    if (value !== 'true' && value !== 'false') return;
+    this._editor.hidePanel().setValue(value === 'true' ? 'false' : 'true');
+    this.endEdit(index);
   };
 
   PropertyGrid.prototype._handleKeyDown = function(event) {
+    if (this._loading || event.isComposing) return;
     if (this._editingIndex >= 0) {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
         this.cancelEdit();
-      } else if (event.key === 'Enter' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      } else if (event.key === 'Enter' && !this._editor.options().multiline && !event.altKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         this.endEdit();
       }
@@ -474,6 +528,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       'desc' :
       'asc';
     this._sort = { field: column.field, order: direction };
+    var selected = this.getSelected();
     this._rows.sort(function(first, second) {
       var firstValue = first[column.field];
       var secondValue = second[column.field];
@@ -488,12 +543,79 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
         firstValue.localeCompare(secondValue) :
         secondValue.localeCompare(firstValue);
     });
+    this._selectedIndex = this._rows.indexOf(selected);
     this.render();
     this._emit('sort', { field: column.field, order: direction });
   };
 
+  PropertyGrid.prototype._clearGrips = function() {
+    this._grips.forEach(function(grip) { grip.dispose(); });
+    this._grips = [];
+    this._resizedHeader = null;
+  };
+
+  //2026.12.16 by codex, Let colgroup percentages follow the available width including scrollbar changes.
+  PropertyGrid.prototype._applyWidths = function(columns) {
+    var widths = this._widths || columns.map(function(column) { return column.width; });
+    var total = widths.reduce(function(sum, width) { return sum + parseFloat(width); }, 0);
+    var fit = this._options.fitColumns;
+    var fixed = widths.every(function(w) { return typeof w === 'number' || /^[0-9.]+px$/.test(w); });
+    this._table.style.width = fit === false && fixed ? total + 'px' : '';
+    widths.forEach(function(width, index) {
+      var col = this._cols.children[index];
+      col.style.width = (fit === true || (fit == null && this._widths)) && total > 0 ? (parseFloat(width) / total * 100) + '%' : propertyGridSize(width);
+    }, this);
+  };
+
+  PropertyGrid.prototype._bindGrip = function(cell, columns, index) {
+    var self = this;
+    var column = columns[index];
+    var configured = this._options.columns || [];
+    if (Array.isArray(configured[0])) configured = configured[0];
+    if (this._options.fitColumns == null && !(configured[index] && configured[index].resizable === true)) return;
+    if (!Resizable || !column.resizable || columns.length !== 2 ||
+        (index === 1 && this._options.fitColumns !== false)) return;
+    var original;
+    var pair;
+    this._grips.push(new Resizable(cell, {
+      handles: 'e', edge: 5, autoSize: false, minWidth: column.minWidth || 24,
+      maxWidth: column.maxWidth || Infinity,
+      onBeforeResize: function() { return !self._loading; },
+      onStartResize: function() {
+        original = self._widths;
+        pair = Array.from(cell.parentNode.cells, function(el) { return el.getBoundingClientRect().width; });
+      },
+      onResize: function(e) {
+        var widths = pair.slice();
+        widths[index] = e.width;
+        if (self._options.fitColumns !== false) {
+          var total = pair[0] + pair[1];
+          widths[0] = Math.max(total - (columns[1].maxWidth || Infinity),
+            Math.min(e.width, total - (columns[1].minWidth || 24)));
+          widths[1] = total - widths[0];
+        }
+        self._widths = widths;
+        self._applyWidths(columns);
+      },
+      onCancelResize: function() {
+        self._widths = original;
+        self._applyWidths(columns);
+      },
+      onStopResize: function() {
+        self._resizedHeader = cell;
+        var width = cell.getBoundingClientRect().width;
+        self._invoke('onResizeColumn', column.field, width);
+        self._emit('resizecolumn', { field: column.field, width: width });
+      }
+    }));
+  };
+
   PropertyGrid.prototype._renderHeader = function(columns) {
     var row;
+    this._clearGrips();
+    this._cols.replaceChildren();
+    columns.forEach(function() { this._cols.appendChild(document.createElement('col')); }, this);
+    this._applyWidths(columns);
     this._head.textContent = '';
     this._head.hidden = !this._options.showHeader;
     if (!this._options.showHeader) return;
@@ -506,7 +628,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       cell.setAttribute('data-column-index', index);
       cell.setAttribute('data-field', column.field);
       cell.setAttribute('scope', 'col');
-      cell.style.width = propertyGridSize(column.width);
+      this._bindGrip(cell, columns, index);
       cell.style.textAlign = column.align || 'left';
       cell.classList.toggle('fui-propertygrid-sortable', Boolean(column.sortable));
       if (this._sort && this._sort.field === column.field) {
@@ -533,8 +655,9 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     tr.className = 'fui-propertygrid-row';
     tr.setAttribute('data-row-index', rowIndex);
     tr.setAttribute('role', 'row');
-    tr.setAttribute('aria-selected', rowIndex === this._selectedIndex ? 'true' : 'false');
-    tr.classList.toggle('fui-propertygrid-selected', rowIndex === this._selectedIndex);
+    var selected = this._options.singleSelect ? rowIndex === this._selectedIndex : this._selection.has(row);
+    tr.setAttribute('aria-selected', selected ? 'true' : 'false');
+    tr.classList.toggle('fui-propertygrid-selected', selected);
     tr.style.height = this._options.rowHeight + 'px';
     columns.forEach(function(column) {
       var cell = document.createElement('td');
@@ -552,7 +675,11 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       else cell.textContent = content == null ? '' : String(content);
       tr.appendChild(cell);
     }, this);
-    this._body.appendChild(tr);
+    if (typeof this._options.rowStyler === 'function') {
+      var style = this._options.rowStyler.call(this, rowIndex, row);
+      if (typeof style === 'string') tr.style.cssText += ';' + style;
+    }
+    return tr;
   };
 
   PropertyGrid.prototype._renderGroup = function(group, columns) {
@@ -581,29 +708,45 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     button.appendChild(content);
     cell.appendChild(button);
     tr.appendChild(cell);
-    this._body.appendChild(tr);
+    return tr;
   };
 
+  PropertyGrid.prototype._rowElement = function(index) {
+    return this._body.querySelector('.fui-propertygrid-row[data-row-index="' + index + '"]');
+  };
+
+  //2026.12.16 by codex, Keep the editing row connected to preserve focus, composition and popup state.
   PropertyGrid.prototype.render = function() {
     var columns = this._columns();
-    var groups;
-    this._body.textContent = '';
+    var retained = this._editingIndex >= 0 && this._rowElement(this._editingIndex);
+    var rows = [];
+    var top = this.hostElement.scrollTop;
+    var left = this.hostElement.scrollLeft;
+    var self = this;
+    function append(row, index) {
+      rows.push(retained && index === self._editingIndex ? retained : self._renderPropertyRow(row, index, columns));
+    }
     this._renderHeader(columns);
     if (this._options.showGroup) {
-      groups = buildPropertyGridGroups(this._rows, this._options.groupField);
-      groups.forEach(function(group) {
-        this._renderGroup(group, columns);
+      buildPropertyGridGroups(this._rows, this._options.groupField).forEach(function(group) {
+        rows.push(this._renderGroup(group, columns));
         if (!this._collapsedGroups[group.value]) {
-          group.rows.forEach(function(row) {
-            this._renderPropertyRow(row, this._rows.indexOf(row), columns);
-          }, this);
+          group.rows.forEach(function(row) { append(row, this._rows.indexOf(row)); }, this);
         }
       }, this);
-    } else {
-      this._rows.forEach(function(row, index) {
-        this._renderPropertyRow(row, index, columns);
-      }, this);
-    }
+    } else this._rows.forEach(append);
+    if (retained) {
+      var at = rows.indexOf(retained);
+      Array.from(this._body.children).forEach(function(row) { if (row !== retained) row.remove(); });
+      retained.hidden = at < 0;
+      if (at < 0) this._body.append(...rows);
+      else {
+        retained.before(...rows.slice(0, at));
+        retained.after(...rows.slice(at + 1));
+      }
+    } else this._body.replaceChildren(...rows);
+    this.hostElement.scrollTop = top;
+    this.hostElement.scrollLeft = left;
     return this;
   };
 
@@ -633,9 +776,13 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     var groups = this.groups();
     var targets = groupIndex == null ? groups : [groups[Number(groupIndex)]];
     targets.forEach(function(group) {
-      if (group) delete this._collapsedGroups[group.value];
+      if (!group || !group.collapsed) return;
+      delete this._collapsedGroups[group.value];
     }, this);
     this.render();
+    targets.forEach(function(group) {
+      if (group && group.collapsed) this._invoke('onExpandGroup', groups.indexOf(group), group.value, group.rows);
+    }, this);
     this._emit('groupexpand', { groupIndex: groupIndex == null ? null : Number(groupIndex) });
     return this;
   };
@@ -643,11 +790,16 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
   PropertyGrid.prototype.collapseGroup = function(groupIndex) {
     var groups = this.groups();
     var targets = groupIndex == null ? groups : [groups[Number(groupIndex)]];
-    this.endEdit();
+    if (targets.some(function(group) {
+      return group && group.rows.indexOf(this._rows[this._editingIndex]) >= 0;
+    }, this)) this.endEdit();
     targets.forEach(function(group) {
       if (group) this._collapsedGroups[group.value] = true;
     }, this);
     this.render();
+    targets.forEach(function(group) {
+      if (group && !group.collapsed) this._invoke('onCollapseGroup', groups.indexOf(group), group.value, group.rows);
+    }, this);
     this._emit('groupcollapse', { groupIndex: groupIndex == null ? null : Number(groupIndex) });
     return this;
   };
@@ -672,6 +824,38 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     return this.render();
   };
 
+  PropertyGrid.prototype._markSelection = function(index, selected) {
+    var tr = this._rowElement(index);
+    if (!tr) return;
+    tr.setAttribute('aria-selected', selected ? 'true' : 'false');
+    tr.classList.toggle('fui-propertygrid-selected', selected);
+  };
+
+  PropertyGrid.prototype._select = function(index) {
+    if (this._options.singleSelect) {
+      this._selection.clear();
+      this._markSelection(this._selectedIndex, false);
+    }
+    this._selectedIndex = index;
+    this._selection.add(this._rows[index]);
+    this._markSelection(index, true);
+  };
+
+  PropertyGrid.prototype.getSelections = function() {
+    return this._rows.filter(function(row) { return this._selection.has(row); }, this);
+  };
+
+  PropertyGrid.prototype.unselectRow = function(index) {
+    index = Number(index);
+    if (!this._selection.delete(this._rows[index])) return this;
+    if (this._editingIndex === index) this.endEdit();
+    if (this._selectedIndex === index) this._selectedIndex = this._rows.indexOf(this.getSelections().pop());
+    this._markSelection(index, false);
+    this._invoke('onUnselect', index, this._rows[index]);
+    this._emit('unselect', { index: index, row: this._rows[index] });
+    return this;
+  };
+
   PropertyGrid.prototype.selectRow = function(index) {
     var previous = this._selectedIndex;
     index = Math.floor(Number(index));
@@ -682,12 +866,11 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       !this._emit('beforeselect', { index: index, row: this._rows[index] }, true)
     ) return this;
     if (this._editingIndex >= 0 && this._editingIndex !== index) this.endEdit();
-    if (previous >= 0) {
+    if (previous >= 0 && this._options.singleSelect) {
       this._invoke('onUnselect', previous, this._rows[previous]);
       this._emit('unselect', { index: previous, row: this._rows[previous] });
     }
-    this._selectedIndex = index;
-    this.render();
+    this._select(index);
     this._invoke('onSelect', index, this._rows[index]);
     this._emit('select', { index: index, row: this._rows[index] });
     return this;
@@ -722,7 +905,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     var input;
     var options;
     index = Math.floor(Number(index));
-    if (!this._options.editable || index < 0 || index >= this._rows.length) return this;
+    if (this._destroyed || this._loading || !Number.isInteger(index) || !this._options.editable || index < 0 || index >= this._rows.length) return this;
     row = this._rows[index];
     editor = normalizePropertyEditor(row.editor);
     if (!editor) return this;
@@ -732,39 +915,40 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
       this._invoke('onBeforeEdit', index, row) === false ||
       !this._emit('beforeedit', { index: index, row: row }, true)
     ) return this;
-    this._selectedIndex = index;
-    this.render();
     cell = this._valueCell(index);
     if (!cell) return this;
+    this._select(index);
     cell.textContent = '';
     cell.classList.add('fui-propertygrid-editing');
     this._editingIndex = index;
     this._editorOriginalValue = row[this._options.valueField];
     this._editorType = editor.type;
+    options = propertyGridAssign({}, editor.options, {
+      editor: editor.type,
+      width: '100%',
+      height: editor.options.multiline ? editor.options.height || this._options.rowHeight * 3 : this._options.rowHeight - 2,
+      theme: 'inherit'
+    });
     if (editor.type === 'boolean') {
       input = document.createElement('select');
       input.className = 'fui-propertygrid-boolean-editor';
-      input.innerHTML =
-        '<option value="true">' + escapePropertyGridHtml(this._text('trueText')) + '</option>' +
-        '<option value="false">' + escapePropertyGridHtml(this._text('falseText')) + '</option>';
-      input.value = propertyGridBoolean(this._editorOriginalValue, false) ? 'true' : 'false';
-      cell.appendChild(input);
-      this._editorElement = input;
+      input.add(new Option(this._text('trueText'), 'true'));
+      input.add(new Option(this._text('falseText'), 'false'));
+      options.editor = 'combo';
+      options.editable = false;
+      options.clearButton = false;
     } else {
       input = document.createElement('input');
       input.type = 'text';
       input.className = 'fui-propertygrid-editor-source';
-      cell.appendChild(input);
-      options = propertyGridAssign({}, editor.options, {
-        editor: editor.type,
-        width: '100%',
-        height: this._options.rowHeight - 2,
-        theme: 'inherit'
-      });
-      this._editor = new EditBox(input, options);
-      this._editor.setValue(this._editorOriginalValue, true);
-      this._editorElement = this._editor.textbox();
     }
+    cell.appendChild(input);
+    this._booleanSource = editor.type === 'boolean' ? input : null;
+    this._editor = new EditBox(input, options);
+    this._editor.setValue(editor.type === 'boolean' ?
+      String(propertyGridBoolean(this._editorOriginalValue, false)) : this._editorOriginalValue, true);
+    this._editorElement = this._editor.textbox();
+    this._editorElement.setAttribute('aria-label', row[this._options.nameField] || this._text('value'));
     this._editorElement.focus();
     if (this._editorElement.select) this._editorElement.select();
     this._invoke('onBeginEdit', index, row);
@@ -774,17 +958,19 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
 
   PropertyGrid.prototype._editorValue = function() {
     if (this._editingIndex < 0) return undefined;
-    if (this._editor) {
-      if (this._editorType === 'number') return this._editor.getNumber();
-      return this._editor.getValue();
-    }
-    return this._editorElement && this._editorElement.value === 'true';
+    if (this._editorType === 'number') return this._editor.getNumber();
+    if (this._booleanSource) return this._booleanSource.value === 'true';
+    return this._editor.getValue();
   };
 
   PropertyGrid.prototype._destroyEditor = function() {
     if (this._editorElement) this.removeEventListener(this._editorElement);
-    if (this._editor) this._editor.destroy();
+    if (this._editor) {
+      this._editor.hidePanel();
+      this._editor.destroy();
+    }
     this._editor = null;
+    this._booleanSource = null;
     this._editorElement = null;
     this._editorType = '';
   };
@@ -803,6 +989,10 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     if (editingIndex < 0 || (index != null && Number(index) !== editingIndex)) return this;
     row = this._rows[editingIndex];
     oldValue = this._editorOriginalValue;
+    if (this._editorType === 'number') {
+      this._editor.fix();
+      if (this._editingIndex !== editingIndex) return this;
+    }
     newValue = this._editorValue();
     this._destroyEditor();
     this._editingIndex = -1;
@@ -819,7 +1009,9 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
         oldValue: oldValue
       });
     }
-    this.render();
+    this._invoke('onEndEdit', editingIndex, row, changes);
+    this._emit('endedit', { index: editingIndex, row: row, changes: changes });
+    this.refreshRow(editingIndex);
     this._invoke('onAfterEdit', editingIndex, row, changes);
     this._emit('afteredit', { index: editingIndex, row: row, changes: changes });
     return this;
@@ -833,7 +1025,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     this._destroyEditor();
     this._editingIndex = -1;
     this._editorOriginalValue = null;
-    this.render();
+    this.refreshRow(editingIndex);
     this._invoke('onCancelEdit', editingIndex, row);
     this._emit('canceledit', { index: editingIndex, row: row });
     return this;
@@ -842,17 +1034,50 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
   PropertyGrid.prototype.validateRow = function(index) {
     index = index == null ? this._editingIndex : Number(index);
     if (index !== this._editingIndex || !this._editorElement) return true;
+    var options = this._editor.options();
+    if (options.disabled || options.readonly) return true;
+    var value = this._editorValue();
+    if (options.required && (value == null || value === '' || this._editor.getValue() === '')) return false;
+    if (this._editorType === 'number' && this._editor.getText() !== '') {
+      if (value == null || !Number.isFinite(value) || (options.min != null && value < options.min) ||
+          (options.max != null && value > options.max)) return false;
+    }
     return typeof this._editorElement.checkValidity === 'function' ?
       this._editorElement.checkValidity() :
       true;
   };
 
+  PropertyGrid.prototype.getEditingIndex = function() {
+    return this._editingIndex;
+  };
+
   PropertyGrid.prototype.getEditor = function(index) {
+    if (index && typeof index === 'object') {
+      if (index.field != null && index.field !== this._options.valueField) return null;
+      index = index.index;
+    }
     index = index == null ? this._editingIndex : Number(index);
-    if (index !== this._editingIndex) return null;
+    if (!this._editor || index !== this._editingIndex) return null;
+    var box = this._editor;
+    var type = this._editorType;
+    var booleanSource = this._booleanSource;
     return {
-      actions: this._editor || null,
-      target: this._editorElement,
+      control: box,
+      actions: box,
+      getText: function() { return box.getText(); },
+      getValue: function() {
+        if (type === 'number') return box.getNumber();
+        if (booleanSource) return booleanSource.value === 'true';
+        return box.getValue();
+      },
+      setValue: function(value, silent) { box.setValue(value, silent); return this; },
+      clear: function() { box.clear(); return this; },
+      focus: function() { box.focus(); return this; },
+      select: function() { box.focus(); box.textbox().select(); return this; },
+      getData: function() { return box.getData(); },
+      options: function() { return box.options(); },
+      hidePanel: function() { box.hidePanel(); return this; },
+      target: booleanSource || this._editorElement,
       field: this._options.valueField,
       type: this._editorType
     };
@@ -870,6 +1095,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     this._rows = normalizePropertyGridData(data);
     this._acceptedRows = this._rows.map(clonePropertyRow);
     this._selectedIndex = -1;
+    this._selection.clear();
     this._changes = { inserted: [], updated: [], deleted: [] };
     this.render();
     this._invoke('onLoadSuccess', data);
@@ -887,6 +1113,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     index = Math.max(0, Math.min(this._rows.length, isFinite(index) ? Math.floor(index) : this._rows.length));
     this.endEdit();
     this._rows.splice(index, 0, row);
+    if (this._selectedIndex >= index) this._selectedIndex++;
     this._changes.inserted.push(row);
     this.render();
     return this;
@@ -896,11 +1123,17 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     var index = param && Number(param.index);
     var row = this._rows[index];
     if (!row || !param.row) return this;
-    this.endEdit();
+    var group = row[this._options.groupField];
+    var field = this._options.valueField;
     propertyGridAssign(row, param.row);
+    if (index === this._editingIndex && Object.prototype.hasOwnProperty.call(param.row, field)) {
+      this._editorOriginalValue = row[field];
+      this._editor.setValue(row[field], param.silent === true && this._editor.getEditorType() === 'combo' ?
+        { silentSelection: true } : param.silent === true);
+    }
     this._markUpdated(row);
-    this.render();
-    return this;
+    if (this._options.showGroup && group !== row[this._options.groupField]) return this.render();
+    return this.refreshRow(index);
   };
 
   PropertyGrid.prototype.deleteRow = function(index) {
@@ -917,13 +1150,48 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     if (this._changes.updated.indexOf(row) >= 0) {
       this._changes.updated.splice(this._changes.updated.indexOf(row), 1);
     }
-    if (this._selectedIndex >= this._rows.length) this._selectedIndex = this._rows.length - 1;
+    this._selection.delete(row);
+    if (index < this._selectedIndex) this._selectedIndex--;
+    else if (index === this._selectedIndex) {
+      this._selectedIndex = -1;
+      if (this._options.singleSelect && this._rows.length) this._select(Math.min(index, this._rows.length - 1));
+    }
     this.render();
     return this;
   };
 
-  PropertyGrid.prototype.refreshRow = function() {
-    return this.render();
+  PropertyGrid.prototype.refreshRow = function(index) {
+    if (index == null) return this.render();
+    index = Number(index);
+    if (!this._rows[index]) return this;
+    var current = this._rowElement(index);
+    if (!current) return this;
+    var next = this._renderPropertyRow(this._rows[index], index, this._columns());
+    if (this._editingIndex !== index) current.replaceWith(next);
+    else {
+      current.style.cssText = next.style.cssText;
+      Array.from(current.cells).forEach(function(cell, i) {
+        if (!cell.classList.contains('fui-propertygrid-editing')) cell.replaceWith(next.cells[i].cloneNode(true));
+      });
+    }
+    return this;
+  };
+
+  PropertyGrid.prototype.loading = function() {
+    if (this._loading) return this;
+    this._loading = true;
+    this._grips.forEach(function(grip) { grip.cancel(); });
+    if (this._editor) this._editor.hidePanel();
+    this._table.inert = true;
+    this.hostElement.setAttribute('aria-busy', 'true');
+    return this;
+  };
+
+  PropertyGrid.prototype.loaded = function() {
+    this._loading = false;
+    this._table.inert = false;
+    restorePropertyGridAttribute(this.hostElement, 'aria-busy', this._original.busy);
+    return this;
   };
 
   PropertyGrid.prototype.getChanges = function(type) {
@@ -945,6 +1213,7 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     this.cancelEdit();
     this._rows = this._acceptedRows.map(clonePropertyRow);
     this._selectedIndex = -1;
+    this._selection.clear();
     this._changes = { inserted: [], updated: [], deleted: [] };
     return this.render();
   };
@@ -956,8 +1225,11 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
   PropertyGrid.prototype.setOptions = function(options) {
     this.endEdit();
     this.removeEventListener();
+    this._clearGrips();
+    if (options && (options.columns || 'fitColumns' in options)) this._widths = null;
     propertyGridAssign(this._options, options || {});
     this._normalizeOptions();
+    if (this._options.singleSelect && this._selectedIndex >= 0) this._select(this._selectedIndex);
     this._build();
     this._bind();
     this.render();
@@ -1048,6 +1320,9 @@ export function createPropertyGridFactory(Control, registerControl, unregisterCo
     this._destroyed = true;
     this._loadSequence += 1;
     this.cancelEdit();
+    this.loaded();
+    this._clearGrips();
+    this._selection.clear();
     this.removeEventListener();
     this.hostElement.innerHTML = this._original.html;
     restorePropertyGridAttribute(this.hostElement, 'class', this._original.className);

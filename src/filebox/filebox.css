@@ -7,6 +7,22 @@
   position: relative;
 }
 
+/*2026.12.18 by codex, Exclude the placeholder label and fit the picker inside narrow percentage fields. */
+:root .fui-filebox.fui-textbox-percent > .fui-textbox-label[hidden] {
+  display: none;
+}
+
+:root .fui-filebox.fui-textbox-percent > .fui-textbox > .fui-textbox-addon {
+  max-width: calc(100% - 2 * var(--fui-textbox-inset));
+}
+
+:root .fui-filebox.fui-textbox-percent > .fui-textbox > .fui-textbox-addon > .fui-textbox-button {
+  min-width: min(34px, 100%);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 :root .fui-filebox .fui-textbox {
   cursor: pointer;
 }

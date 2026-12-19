@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI content isolation</title>
+  <style>
+    .outside-content {
+      box-sizing: content-box;
+      width: 100px;
+      padding: 0;
+      margin: 3px;
+      border: 1px solid red;
+      font: 17px/25px monospace;
+      overflow: visible;
+    }
+    .outside-content::before { content: ""; box-sizing: content-box; }
+    .sample-action {
+      background: #183456;
+      border: 1px solid #56789a;
+      border-radius: 9px;
+      color: #fff;
+      font: bold 15px sans-serif;
+      text-shadow: 0 1px 2px #000;
+    }
+    .sample-action[aria-pressed="true"] { background: #345678; }
+  </style>
+</head>
+<body>
+  <pre id="result">Running</pre>
+  <script type="module">
+    const result = document.querySelector('#result');
+    const query = new URLSearchParams(location.search);
+    const min = query.has('min');
+    const theme = query.get('theme') || 'default';
+    let count = 0;
+    function check(ok, name) {
+      if (!ok) throw new Error(name);
+      count++;
+    }
+    function host(parent, name = '', html = '') {
+      const element = document.createElement('div');
+      element.className = name;
+      element.innerHTML = html;
+      parent.appendChild(element);
+      return element;
+    }
+    async function load(path) {
+      const node = document.createElement(path.endsWith('.css') ? 'link' : 'script');
+      if (node.tagName === 'LINK') {
+        node.href = path;
+        node.rel = 'stylesheet';
+      } else node.src = path;
+      await new Promise((resolve, reject) => {
+        node.onload = resolve;
+        node.onerror = () => reject(new Error(path));
+        document.head.append(node);
+      });
+    }
+    try {
+      await load(min ? '../dist/fabui.min.css' : '../src/fabui.css');
+      for (const name of ['gantt', 'diagram', 'scheduler', 'htmleditor']) {
+        await load(min ? '../dist/fabui.' + name + '.min.css' : '../src/' + name + '/' + name + '.css');
+      }
+      if (min) {
+        await load('../dist/fabui.min.js');
+        await load('../dist/fabui.htmleditor.min.js');
+      }
+      const ui = min ? window.fabui : (await import('../src/fabui.htmleditor.js')).default;
+      check(ui.Panel.themes.includes(theme), 'theme');
+      await load(min ? '../dist/theme/fabui.' + theme + '.min.css' : '../src/theme/fabgrid.' + theme + '.css');
+      const css = getComputedStyle;
+      const layout = new ui.Layout(host(document.body, '', '<div data-region="center"></div>'), {
+        width: 630, height: 450, regions: { center: { border: false } }
+      });
+      const panel = new ui.Panel(host(layout.panel('center').body()), {
+        width: 585, height: 390, title: 'Outer', bodyPadding: 0
+      });
+      const outer = new ui.Tabs(host(panel.body(), '', '<div title="A" data-icon-cls="icon-search"></div>'), {
+        width: 560, height: 320, tabPosition: 'left', border: false
+      });
+      const inner = new ui.Tabs(host(outer.panels.firstElementChild, '', '<div title="B"></div>'), {
+        width: 385, height: 268, tabPosition: 'bottom', border: true
+      });
+      const body = inner.panels.firstElementChild;
+      check(inner.header.offsetWidth === 385 && inner.header.offsetHeight === 35, 'own tab position');
+      check(css(inner.panels).borderLeftWidth === '1px', 'own tab border');
+      const side = new ui.Panel(host(document.body), { width: 260, height: 192, halign: 'left', title: 'Side' });
+      const top = new ui.Panel(host(side.body()), { width: 145, height: 115, title: 'Top' });
+      check(top.header().offsetWidth === 145 && css(top.titleElement).transform === 'none', 'own panel title');
+      const samples = document.createDocumentFragment();
+      for (let i = 0; i < 111; i++) {
+        const node = host(samples, 'outside-content');
+        node.style.paddingRight = (i % 6) + 'px';
+      }
+      body.appendChild(samples);
+      Array.from(body.children).forEach((node, i) => {
+        check(node.offsetWidth === 102 + i % 6, 'external width ' + i);
+      });
+      const actions = host(body, '', '<a class="sample-action" data-fabui="button" ' +
+        'data-options="customStyle:true,toggle:true">Test</a><a class="sample-action">Default</a>');
+      const custom = actions.firstElementChild;
+      const regular = actions.lastElementChild;
+      const button = ui.Parser.parse(actions).created[0].control;
+      const standard = new ui.Button(regular, { customStyle: false });
+      check(css(custom).backgroundColor === 'rgb(24, 52, 86)' && css(custom).borderRadius === '9px' &&
+        css(custom).borderTopColor === 'rgb(86, 120, 154)', 'opted-in appearance');
+      const label = css(button.textElement);
+      check(label.color === 'rgb(255, 255, 255)' && label.fontWeight === '700' && label.fontSize === '15px' &&
+        label.textShadow === 'rgb(0, 0, 0) 0px 1px 2px', 'opted-in text');
+      check(css(regular).borderRadius !== '9px' && css(standard.textElement).textShadow === 'none',
+        'sibling button keeps theme');
+      button.disable();
+      custom.click();
+      check(custom.getAttribute('aria-pressed') === 'false' && css(custom).opacity === '0.5', 'disabled');
+      button.enable();
+      custom.click();
+      check(custom.getAttribute('aria-pressed') === 'true' && css(custom).backgroundColor === 'rgb(52, 86, 120)',
+        'custom toggle appearance');
+      button.setIcon('icon-search', 'right');
+      check(css(button.iconElement).backgroundImage !== 'none' && css(button.innerElement).flexDirection === 'row-reverse',
+        'custom icon alignment');
+      ui.Parser.dispose(actions);
+      standard.destroy();
+      check(custom.className === 'sample-action' && custom.textContent === 'Test', 'custom button restore');
+      actions.remove();
+      const regions = [
+        'fui-accordion', 'fui-panel', 'fui-layout', 'fui-tabs', 'fui-window', 'fui-button',
+        'fui-checkbox', 'fui-radiobutton', 'fui-checkgroup', 'fui-radiogroup', 'fui-switchbutton',
+        'fui-tree', 'fui-propertygrid', 'fui-tooltip', 'fui-menu', 'fg-root', 'fui-scheduler',
+        'fui-gantt', 'fui-diagram', 'fui-html-editor', 'fui-html-editor-popup'
+      ];
+      const markup = '<table><tbody><tr><td>Text</td></tr></tbody></table><input><img><svg></svg>';
+      for (const region of regions) {
+        const container = host(document.body, region);
+        const item = host(container, 'outside-content', markup);
+        const style = css(item);
+        check(style.boxSizing === 'content-box' && css(item, '::before').boxSizing === 'content-box', region);
+        check(style.marginLeft === '3px' && style.borderLeftWidth === '1px' &&
+          style.lineHeight === '25px' && style.fontSize === '17px' && style.overflow === 'visible', region + ' style');
+        for (const control of item.querySelectorAll('table,td,input,img,svg')) {
+          control.classList.add('outside-content');
+          check(css(control).boxSizing === 'content-box', region + ' ' + control.tagName);
+        }
+        container.remove();
+      }
+      for (const name of ['pagination-first', 'pagination-loading', 'icon-search', 'icon-html-editor-ol']) {
+        const external = host(body, name);
+        check(css(external).backgroundImage === 'none' && external.offsetWidth === body.clientWidth, name);
+      }
+      const icon = outer.element.querySelector('.fui-tabs-icon');
+      check(css(icon).backgroundImage !== 'none', 'iconCls');
+      const treeHost = host(body);
+      const childHost = host(document.body);
+      const child = new ui.Tree(childHost, { data: [{ text: 'Child' }], fitWidth: false, lines: false });
+      const tree = new ui.Tree(treeHost, {
+        data: [{ text: 'Parent' }], fitWidth: true, lines: true, formatter: () => childHost
+      });
+      check(treeHost.contains(childHost) && css(childHost.querySelector('.fui-tree-node')).minWidth === 'max-content',
+        'nested tree fitWidth');
+      check(css(childHost.querySelector('.fui-tree-expander')).visibility === 'hidden', 'nested tree lines');
+      child.destroy();
+      tree.destroy();
+      const imported = '<table><tbody><tr><td>Cell</td></tr></tbody></table><img alt="image">';
+      const editor = new ui.HtmlEditor(host(body), { value: imported, height: 140 });
+      const cell = editor.editableElement.querySelector('td');
+      check(cell && css(cell).paddingLeft !== '8px' && css(cell).borderTopWidth === '0px', 'imported table');
+      check(css(editor.editableElement.querySelector('img')).maxWidth === 'none', 'imported image');
+      const overflow = css(document.body).overflow;
+      editor.toggleFullscreen(true);
+      check(editor.isFullscreen() && css(document.body).overflow === overflow, 'fullscreen owner');
+      editor.toggleFullscreen(false);
+      editor.dispose();
+      const gridHost = host(body);
+      gridHost.style.cssText = 'width:320px;height:140px';
+      const grid = new ui.FabGrid(gridHost, {
+        itemsSource: [{ name: 'Item' }],
+        columns: [{ binding: 'name', width: 200, cellTemplate: () => '<span class="outside-content">Grid</span>' }]
+      });
+      const template = gridHost.querySelector('.outside-content');
+      check(template && css(template).boxSizing === 'content-box', 'cellTemplate');
+      grid.dispose();
+      const override = document.createElement('style');
+      override.textContent = '.icon-search { background-image: linear-gradient(red, blue); }';
+      document.head.appendChild(override);
+      check(css(icon).backgroundImage.includes('linear-gradient'), 'custom icon override');
+      for (const control of [top, side, inner, outer, panel, layout]) control.dispose();
+      result.textContent = 'PASS ' + count + ' ' + theme;
+    } catch (error) {
+      result.textContent = 'FAIL ' + count + ' ' + error.stack;
+    }
+  </script>
+</body>
+</html>

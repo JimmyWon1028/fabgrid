@@ -76,6 +76,11 @@ export function calculateLayoutRects(size, regions) {
     var extent = region && region.collapsed ?
       Math.max(0, layoutNumber(region.collapsedSize, 28)) :
       Math.max(0, layoutNumber(region && region.size, 0));
+    //2026.12.16 by codex, Keep configured sizes intact and deduct only an active inclusive splitter.
+    if (region && region.includeSplitSize && splitter) {
+      splitter = Math.min(splitter, extent);
+      extent -= splitter;
+    }
     return {
       exists: Boolean(region && region.exists !== false),
       collapsed: Boolean(region && region.collapsed),
@@ -165,6 +170,11 @@ export function calculateLayoutRects(size, regions) {
   setVertical('south', 'bottom');
   setHorizontal('west', 'left');
   setHorizontal('east', 'right');
+  //2026.12.17 by codex, Share the west edge with center without changing the configured west size.
+  if (result.west && left >= 1 && right > left && !regions.west.collapsed && !regions.west.split &&
+      regions.west.border && regions.center && regions.center.border) {
+    left -= 1;
+  }
   result.center = {
     left: left,
     top: top,
@@ -289,6 +299,8 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
   FabLayout.prototype._normalizeRegionOptions = function(options, element) {
     var region = normalizeLayoutRegion(options.region);
     var defaults = assignLayoutOptions({}, FabLayout.regionDefaults);
+    defaults.includeSplitSize = this.options.includeSplitSize;
+    defaults.bodyPadding = this.options.bodyPadding;
     defaults.collapseDelay = this.options.collapseDelay;
     var elementOptions = this._readRegionElementOptions(element, region);
     var result = assignLayoutOptions({}, defaults, elementOptions, options);
@@ -365,6 +377,11 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
       panelOptions.tools.push(this._collapseTool(region));
     }
     panel = new Panel(element, panelOptions);
+    if (regionOptions.includeSplitSize) {
+      //2026.12.16 by codex, Panel saved the inline size for disposal. Let its flex body follow the region now.
+      element.style.width = '';
+      element.style.height = '';
+    }
     record = {
       element: element,
       panel: panel,
@@ -474,11 +491,13 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
       geometry[region] = {
         exists: !record.hidden,
         collapsed: record.collapsed,
+        border: record.options.border !== false,
         size: region === 'north' || region === 'south' ?
           record.options.height :
           record.options.width,
         split: record.options.split,
         splitSize: record.options.splitSize,
+        includeSplitSize: record.options.includeSplitSize,
         collapsedSize: record.options.collapsedSize
       };
     });
@@ -671,7 +690,7 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     }, 16);
   };
 
-  FabLayout.prototype._layoutRegions = function() {
+  FabLayout.prototype._layoutRegions = function(silent) {
     var width = this.hostElement.clientWidth;
     var height = this.hostElement.clientHeight;
     var rects = calculateLayoutRects({ width: width, height: height }, this._regionGeometry());
@@ -700,6 +719,12 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
       } else {
         if (expandBar) expandBar.hidden = true;
         record.panel.options.collapsed = false;
+        //2026.12.16 by codex, Express the panel CSS minimum in content pixels at the drag limit.
+        if (region !== 'center' && record.options.includeSplitSize) {
+          var limit = region === 'north' || region === 'south' ? 'minHeight' : 'minWidth';
+          var thickness = record.options.split ? record.options.splitSize : 0;
+          record.panel.options[limit] = Math.max(0, record.options[limit] - thickness);
+        }
         record.panel.panel().hidden = false;
         record.panel.hostElement.hidden = false;
         if (!record.panel.isOpen()) record.panel.open(true);
@@ -716,12 +741,13 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
       }
     });
     this._rects = rects;
-    this._fire('Resize', { width: width, height: height });
+    if (!silent) this._fire('Resize', { width: width, height: height });
   };
 
   FabLayout.prototype._startSplit = function(event, region) {
     var record = this.regions[region];
     var rect;
+    var size;
     var splitter;
     if (
       event.button !== 0 ||
@@ -732,15 +758,19 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     ) return;
     event.preventDefault();
     rect = record.panel.panel().getBoundingClientRect();
+    size = region === 'north' || region === 'south' ? rect.height : rect.width;
+    //2026.12.16 by codex, Convert the rendered panel back to the same units used by keyboard sizing and limits.
+    if (record.options.includeSplitSize) {
+      size += Math.min(record.options.splitSize,
+        region === 'north' || region === 'south' ? record.options.height : record.options.width);
+    }
     this._interaction = {
       region: region,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      size: region === 'north' || region === 'south' ? rect.height : rect.width,
-      pendingSize: region === 'north' || region === 'south' ?
-        rect.height :
-        rect.width
+      size: size,
+      pendingSize: size
     };
     splitter = this._splitters[region];
     if (splitter) splitter.classList.add('fui-layout-splitter-dragging');
@@ -767,14 +797,47 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     this._onDocumentPointerEnd = null;
   };
 
-  FabLayout.prototype._setRegionSize = function(region, size) {
+  //2026.12.16 by codex, Read the expanded size in configuration units, independent of visibility and splitters.
+  FabLayout.prototype.getRegionSize = function(region) {
+    region = normalizeLayoutRegion(region);
+    var record = region && this.regions[region];
+    if (!record || region === 'center') return null;
+    return region === 'north' || region === 'south' ? record.options.height : record.options.width;
+  };
+
+  FabLayout.prototype.setRegionSize = function(region, size, options) {
+    region = normalizeLayoutRegion(region);
+    var previous = this.getRegionSize(region);
+    var silent = options && options.silent === true;
+    if (previous == null || !Number.isFinite(size)) return this;
+    size = this._normalizeRegionSize(region, size);
+    if (size === previous) return this;
+    this._cancelRegionAnimation(true, false);
+    this._setRegionSize(region, size, silent);
+    if (!silent) this._notifyRegionResize(region);
+    return this;
+  };
+
+  FabLayout.prototype._notifyRegionResize = function(region) {
+    var element = this.regions[region].panel.panel();
+    this._fire('RegionResize', {
+      region: region,
+      size: this.getRegionSize(region),
+      width: element.offsetWidth,
+      height: element.offsetHeight
+    });
+  };
+
+  FabLayout.prototype._setRegionSize = function(region, size, silent) {
     var record = this.regions[region];
     var vertical = region === 'north' || region === 'south';
     if (!record) return;
     size = this._normalizeRegionSize(region, size);
     if (vertical) record.options.height = size;
     else record.options.width = size;
-    this._layoutRegions();
+    //2026.12.16 by codex, The region frame owns this dimension once resized, including legacy split mode.
+    record.element.style[vertical ? 'height' : 'width'] = '';
+    this._layoutRegions(silent);
   };
 
   FabLayout.prototype._normalizeRegionSize = function(region, size) {
@@ -837,11 +900,7 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     if (Math.abs(state.pendingSize - state.size) > 0.01) {
       this._setRegionSize(state.region, state.pendingSize);
     }
-    this._fire('RegionResize', {
-      region: state.region,
-      width: record.panel.panel().offsetWidth,
-      height: record.panel.panel().offsetHeight
-    });
+    this._notifyRegionResize(state.region);
   };
 
   FabLayout.prototype._handleSplitterKey = function(event, region) {
@@ -856,11 +915,7 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     if (!delta) return;
     event.preventDefault();
     this._setRegionSize(region, size + delta);
-    this._fire('RegionResize', {
-      region: region,
-      width: record.panel.panel().offsetWidth,
-      height: record.panel.panel().offsetHeight
-    });
+    this._notifyRegionResize(region);
   };
 
   FabLayout.prototype._floatRegion = function(region) {
@@ -953,6 +1008,16 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     return Boolean(record && !record.hidden);
   };
 
+  function destroyRegionPanel(panel) {
+    var wrapper = panel.panel();
+    var next = panel._originalNextSibling;
+    //2026.12.16 by codex, Adjacent regions can move the original sibling into another Panel.
+    if (next && next.parentNode !== panel._originalParent && wrapper.parentNode === panel._originalParent) {
+      panel._originalNextSibling = wrapper;
+    }
+    panel.destroy(true);
+  }
+
   FabLayout.prototype.remove = function(region) {
     var normalized = normalizeLayoutRegion(region);
     var record = this.regions[normalized];
@@ -964,7 +1029,7 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
       record.panel.panel().removeEventListener('mouseenter', record.onFloatEnter);
       record.panel.panel().removeEventListener('mouseleave', record.onFloatLeave);
     }
-    record.panel.destroy(true);
+    destroyRegionPanel(record.panel);
     if (element.parentNode) element.parentNode.removeChild(element);
     if (this._splitters[normalized] && this._splitters[normalized].parentNode) {
       this._splitters[normalized].parentNode.removeChild(this._splitters[normalized]);
@@ -1132,7 +1197,7 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
         record.panel.panel().removeEventListener('mouseenter', record.onFloatEnter);
         record.panel.panel().removeEventListener('mouseleave', record.onFloatLeave);
       }
-      record.panel.destroy(true);
+      destroyRegionPanel(record.panel);
     });
     Object.keys(this._splitters).forEach(function(region) {
       var splitter = self._splitters[region];
@@ -1167,6 +1232,8 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
     fit: false,
     cls: '',
     splitSize: 5,
+    includeSplitSize: false,
+    bodyPadding: null,
     collapseDelay: 100,
     animate: true,
     animationDuration: 180,
@@ -1177,6 +1244,7 @@ export function createLayoutFactory(Control, registerControl, unregisterControl,
   };
   FabLayout.regionDefaults = {
     title: '',
+    bodyPadding: null,
     border: true,
     split: false,
     collapsible: true,

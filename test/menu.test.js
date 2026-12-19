@@ -20,7 +20,7 @@ test('Menu exposes the documented FabUI defaults', function() {
   assert.equal(fabui.Menu.defaults.left, 0);
   assert.equal(fabui.Menu.defaults.top, 0);
   assert.equal(fabui.Menu.defaults.align, 'left');
-  assert.equal(fabui.Menu.defaults.minWidth, 120);
+  assert.equal(fabui.Menu.defaults.minWidth, 150);
   assert.equal(fabui.Menu.defaults.itemHeight, 32);
   assert.equal(fabui.Menu.defaults.duration, 100);
   assert.equal(fabui.Menu.defaults.hideOnUnhover, true);
@@ -90,4 +90,28 @@ test('Menu source includes runtime item APIs and open-only global listeners', fu
   assert.match(source, /addEventListener\(document,\s*'pointerdown'/);
   assert.match(source, /removeEventListener\(document,\s*'pointerdown'/);
   assert.match(source, /self\._triggerElement && self\._triggerElement\.contains\(event\.target\)/);
+});
+
+test('Menu applies explicit width and outer minimum independently of the original inline width', function() {
+  const menu = Object.create(fabui.Menu.prototype);
+  const style = { width: '120px', minWidth: '' };
+  menu.hostElement = {
+    style, classList: { toggle() {} }, parentElement: {},
+    getAttribute() { return null; }
+  };
+  menu._options = { ...fabui.Menu.defaults, ...menu._readElementOptions(), minWidth: 150 };
+  menu.resize();
+  assert.deepEqual(style, { width: '120px', minWidth: '150px' });
+  for (const [width, expected] of [[180, '180px'], ['60%', '60%'], ['auto', 'max-content']]) {
+    menu._options.width = width;
+    menu.resize();
+    assert.equal(style.width, expected);
+  }
+  Object.assign(menu._options, { inline: true, fit: true, width: 220 });
+  menu.resize();
+  assert.equal(style.width, '100%');
+  style.minWidth = '110px';
+  assert.equal(menu._readElementOptions().minWidth, 110);
+  menu.hostElement.getAttribute = key => key === 'data-options' ? 'width:180,minWidth:135' : null;
+  assert.deepEqual(menu._readElementOptions(), { width: 180, minWidth: 135 });
 });

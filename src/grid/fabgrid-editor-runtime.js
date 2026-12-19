@@ -22,6 +22,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
   var getComboboxItemValue = context.getComboboxItemValue;
   var getComboboxTextByValue = context.getComboboxTextByValue;
   var getDateboxDataValue = context.getDateboxDataValue;
+  var getUnmaskedEditorValue = context.getUnmaskedEditorValue;
   var getEditorIconConfigWidth = context.getEditorIconConfigWidth;
   var getEditorIconConfigs = context.getEditorIconConfigs;
   var getEditorMask = context.getEditorMask;
@@ -116,6 +117,10 @@ export function installFabGridEditorRuntime(FabGrid, context) {
   function getEditorSpinnerWidth(config) {
     var options = config && config.options ? config.options : {};
     return Math.max(18, toNumber(options.iconWidth, 28));
+  }
+
+  function syncTextClearButton(grid) {
+    if (grid._editorTextClear) grid._editorTextClear.hidden = grid.editor.value === '';
   }
 
   function normalizeDuplicateValue(value, options) {
@@ -317,6 +322,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       this.editing.validationErrorChanged = false;
       this.configureEditor(column, validationError);
       this.editor.value = this.getEditorText(value, column);
+      syncTextClearButton(this);
       if (this.editorConfig.type === 'combo') this.syncComboboxClearButton();
       if (this.editorConfig.type === 'combogrid') this.syncComboGridClearButton();
       this.updateEditorSpinnerState();
@@ -362,14 +368,16 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     var iconConfigs = hasBuiltInEditorIcon ? [] : getEditorIconConfigs(config);
     var spinner = getEditorSpinner(config);
     var spinnerWidth = spinner ? getEditorSpinnerWidth(config) : 0;
+    var textClear = type === 'text' && !multiLine && config.options.clearButton !== false;
     var editorIconWidth = getEditorIconConfigWidth(iconConfigs, type) + spinnerWidth;
-    var hasEditorIcons = hasBuiltInEditorIcon || iconConfigs.length > 0 || Boolean(spinner);
+    var hasEditorIcons = hasBuiltInEditorIcon || iconConfigs.length > 0 || Boolean(spinner) || textClear;
+    if (textClear && !iconConfigs.length) editorIconWidth = 18;
     this.setEditorMultiline(multiLine);
     this.editorConfig = config;
     this.editorIconConfigs = iconConfigs;
     this.editorSpinnerPosition = spinner;
     this.editorIconHostWidth = editorIconWidth;
-    this.renderEditorIcons(type, iconConfigs, spinner, spinnerWidth);
+    this.renderEditorIcons(type, iconConfigs, spinner, spinnerWidth, textClear);
     this.editor.className = 'fg-editor ' + editorClassName +
       (multiLine ? ' fg-editor-multiline' : '') +
       (hasEditorIcons ? ' fg-editor-with-icons' : '') +
@@ -444,7 +452,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     return editor;
   };
 
-  FabGrid.prototype.renderEditorIcons = function(type, iconConfigs, spinner, spinnerWidth) {
+  FabGrid.prototype.renderEditorIcons = function(type, iconConfigs, spinner, spinnerWidth, textClear) {
     var fragment = document.createDocumentFragment();
     var button;
     var icon;
@@ -454,6 +462,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     var options = this.editorConfig && this.editorConfig.options ? this.editorConfig.options : {};
     var i;
     this.editorIconHost.innerHTML = '';
+    this._editorTextClear = null;
     this.editorSpinner = null;
     this.editorSpinnerIncrease = null;
     this.editorSpinnerDecrease = null;
@@ -481,7 +490,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       fragment.appendChild(button);
       button = document.createElement('button');
       button.type = 'button';
-      button.className = 'fg-editor-trigger fg-editor-trigger-combobox';
+      button.className = 'fg-editor-trigger fg-editor-trigger-combobox fui-combobox-arrow';
       button.setAttribute('aria-label', this.getEditorTriggerLabel());
       button.style.width = '22px';
       fragment.appendChild(button);
@@ -502,7 +511,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     } else if (isDateLikeEditorType(type) || type === 'combo' || type === 'color') {
       button = document.createElement('button');
       button.type = 'button';
-      button.className = trimText('fg-editor-trigger fg-editor-trigger-' + getEditorCssType(type) + (isDateLikeEditorType(type) ? ' icon-datebox' : ''));
+      button.className = trimText('fg-editor-trigger fg-editor-trigger-' + getEditorCssType(type) + (isDateLikeEditorType(type) ? ' icon-datebox fui-datebox-trigger' : ' fui-combobox-arrow'));
       button.setAttribute('aria-label', this.getEditorTriggerLabel());
       button.style.width = '22px';
       fragment.appendChild(button);
@@ -539,6 +548,18 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     this.editorIconHost.appendChild(fragment);
     this.editorTrigger = this.editorIconHost.querySelector(type === 'combogrid' ? '.fg-editor-trigger-combogrid' :
       (type === 'combo' ? '.fg-editor-trigger-combobox' : '.fg-editor-trigger'));
+    //2026.12.15 by codex, Keep the clear action separate from custom icon indices and the primary trigger.
+    if (textClear) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.className = 'fg-editor-trigger fg-editor-trigger-text-clear icon-clear-combo';
+      button.title = this.getText('filter.clear');
+      button.setAttribute('aria-label', button.title);
+      if (!iconConfigs.length) button.style.width = this.editorIconHostWidth + 'px';
+      this._editorTextClear = button;
+      this.editorIconHost.appendChild(button);
+    }
   };
 
   //2026.11.27 by codex, Clear only the pending editor value so commit and cancellation keep their native behavior.
@@ -772,6 +793,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     nextText = applyMask(nextRaw, mask);
     nextCaret = getMaskCaretPosition(nextText, mask, deleteStart);
     this.editor.value = nextText;
+    syncTextClearButton(this);
     this.editor.setSelectionRange(nextCaret, nextCaret);
     return true;
   };
@@ -850,6 +872,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       if (config && config.type === 'time' && this.editorSpinner) {
         this.updateEditorSpinnerState();
       }
+      syncTextClearButton(this);
       return;
     }
     if (!column || !config) {
@@ -911,11 +934,13 @@ export function installFabGridEditorRuntime(FabGrid, context) {
         this.editor.setSelectionRange(selectionStart, selectionStart);
       }
     }
+    syncTextClearButton(this);
   };
 
   FabGrid.prototype.handleEditorCopy = function(event) {
     var edit = this.editing;
     var column;
+    var mask;
     var start;
     var end;
     var next;
@@ -974,7 +999,11 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       event.stopPropagation();
       return;
     }
-    if (!column || !getExplicitEditorMask(column)) {
+    mask = getExplicitEditorMask(column);
+    if (!mask && column && column.autoUnmask === true && getColumnEditorConfig(column).type === 'date') {
+      mask = getEditorMask(column);
+    }
+    if (!mask) {
       return;
     }
     start = this.editor.selectionStart;
@@ -987,7 +1016,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       start = end;
       end = next;
     }
-    text = getMaskCopyText(this.editor.value.slice(start, end), getMaskOptions(column, getExplicitEditorMask(column)));
+    text = getMaskCopyText(this.editor.value.slice(start, end), getMaskOptions(column, mask));
     clipboardData = event.clipboardData || window.clipboardData;
     if (!clipboardData || !clipboardData.setData) {
       return;
@@ -1018,6 +1047,13 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       this.spinEditorValue(toNumber(spinnerButton.getAttribute('data-spin-direction'), 1));
       return;
     }
+    if (button === this._editorTextClear) {
+      this.editor.value = '';
+      //2026.12.15 by codex, Return focus before hiding the clicked button to avoid a focusout commit.
+      this.editor.focus();
+      syncTextClearButton(this);
+      return;
+    }
     iconIndex = button.hasAttribute('data-icon-index') ? toNumber(button.getAttribute('data-icon-index'), -1) : -1;
     if (iconIndex >= 0) {
       iconConfig = this.editorIconConfigs[iconIndex];
@@ -1038,6 +1074,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       if (result !== false && (!iconConfig || iconConfig.keepFocus !== false)) {
         this.editor.focus();
       }
+      syncTextClearButton(this);
       return;
     }
     if (isDateLikeEditorType(this.editorConfig.type)) {
@@ -1380,7 +1417,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     isScrollableEditor = edit.col >= this.frozenColumns && edit.col < this.scrollableColumnEnd;
     this.editor.style.zIndex = isScrollableEditor ? '3' : '10';
     this.editorIconHost.style.zIndex = isScrollableEditor ? '3' : '11';
-    if (this.editorConfig && (isDateLikeEditorType(this.editorConfig.type) || this.editorConfig.type === 'combo' || this.editorConfig.type === 'combogrid' || this.editorConfig.type === 'color' || this.editorSpinnerPosition || (this.editorIconConfigs && this.editorIconConfigs.length))) {
+    if (this.editorConfig && (this._editorTextClear || isDateLikeEditorType(this.editorConfig.type) || this.editorConfig.type === 'combo' || this.editorConfig.type === 'combogrid' || this.editorConfig.type === 'color' || this.editorSpinnerPosition || (this.editorIconConfigs && this.editorIconConfigs.length))) {
       editorBorderInset = Math.max(0, toNumber(this.options.activeCellBorder, 1));
       editorVerticalInset = editorBorderInset + 1;
       this.editorIconHost.style.left = this.editorSpinnerPosition === 'left' ?
@@ -1891,6 +1928,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
     this.editing = null;
     this.editorConfig = null;
     this.editorIconConfigs = [];
+    this._editorTextClear = null;
     this.editorSpinnerPosition = false;
     this.editorIconHostWidth = 0;
     this.comboboxItems = [];
@@ -2575,7 +2613,7 @@ export function installFabGridEditorRuntime(FabGrid, context) {
       return getMaskDataValue(this.editor.value, getMaskOptions(column, mask));
     }
     if (config.type === 'date') {
-      return getDateboxDataValue(this.editor.value, config, this.editing);
+      return getUnmaskedEditorValue(getDateboxDataValue(this.editor.value, config, this.editing), column);
     }
     if (config.type === 'combo' || config.type === 'combogrid') {
       return getComboboxDataValue(this.editor.value, config, this.editing);

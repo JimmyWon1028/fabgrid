@@ -1608,7 +1608,7 @@ test('Diagram source composes FabUI controls and manages pointer listeners by in
   assert.match(css, /\.fui-diagram-connector-control/);
   assert.match(
     css,
-    /\.fui-diagram-connect-mode \.fui-diagram-viewport \*/
+    /\.fui-diagram-connect-mode \.fui-diagram-viewport :where\(\[class\^="fui-diagram-"\]/
   );
   assert.match(
     iconCss,

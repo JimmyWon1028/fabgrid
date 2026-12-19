@@ -19,6 +19,42 @@
       themeSelect.value = global.fabuiDemoTheme.current;
     }
 
+    boxes.focusOrigin = new fabui.EditBox('#edit-focus-origin', { width: 280 });
+    boxes.focusCombo = new fabui.EditBox('#edit-focus-combo', {
+      editor: 'combo',
+      width: 280,
+      editable: false,
+      focusable: false,
+      selectOnNavigation: true,
+      data: [
+        { value: '1', text: '進銷存' },
+        { value: '2', text: '會計' }
+      ]
+    });
+    boxes.mask = new fabui.EditBox('#edit-mask', { width: 280, clearButton: true, prompt: '輸入數字後切換遮罩' });
+    boxes.mask.setMask('9999/99/99', true);
+    boxes.letterCase = new fabui.EditBox('#edit-case', { width: 280, clearButton: true });
+    var maskError = document.getElementById('mask-error');
+    boxes.mask.on('change', function() { maskError.textContent = ''; });
+    document.querySelectorAll('[data-mask]').forEach(function(button) {
+      button.addEventListener('click', function() {
+        try {
+          boxes.mask.setMask(button.dataset.mask || null);
+          maskError.textContent = '';
+          render();
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          maskError.textContent = '目前內容不符合新遮罩，請先修改或清除。';
+        }
+      });
+    });
+    document.querySelectorAll('[data-case]').forEach(function(button) {
+      button.addEventListener('click', function() {
+        boxes.letterCase.setCharCase(button.dataset.case);
+        render();
+      });
+    });
+
     boxes.name = new fabui.EditBox('#edit-name', {
       editor: 'text',
       width: 280,
@@ -103,12 +139,42 @@
       mask: '9999/99/99',
       autoUnmask: true
     });
+    boxes.datetime = new fabui.EditBox('#edit-datetime', {
+      editor: 'datetime',
+      width: 280,
+      locale: 'zh-TW',
+      showSeconds: true,
+      clearButton: true
+    });
     boxes.month = new fabui.EditBox('#edit-month', {
       editor: 'date',
       width: 280,
       locale: 'zh-TW',
       mask: '9999/99',
       autoUnmask: true
+    });
+    function monthSpinner(id, side) {
+      return new fabui.EditBox(id, {
+        editor: 'date',
+        mask: '9999/99',
+        spinner: side,
+        autoUnmask: true,
+        clearButton: true,
+        width: 280,
+        locale: 'zh-TW'
+      });
+    }
+    boxes.monthSpin = monthSpinner('#edit-month-spin', true);
+    boxes.monthLeft = monthSpinner('#edit-month-left', 'left');
+    boxes.monthEmpty = monthSpinner('#edit-month-empty', 'right');
+    boxes.monthReadonly = monthSpinner('#edit-month-readonly', true);
+    boxes.monthDisabled = monthSpinner('#edit-month-disabled', true);
+    var monthStatus = document.getElementById('month-status');
+    boxes.monthSpin.textbox().addEventListener('input', function() { monthStatus.textContent = ''; });
+    boxes.monthSpin.on('change', function() { monthStatus.textContent = ''; });
+    document.getElementById('verify-month').addEventListener('click', function() {
+      monthStatus.textContent = boxes.monthSpin.textbox().checkValidity() ?
+        '有效年月 ' + boxes.monthSpin.getValue() : '請輸入四位年份及兩位月份（01 至 12）';
     });
     if (document.getElementById('edit-time')) {
       boxes.time = new fabui.EditBox('#edit-time', {
@@ -144,8 +210,12 @@
     });
 
     render = function() {
+      document.getElementById('focus-result').textContent =
+        text(boxes.focusCombo.getText()) + ' (' + text(boxes.focusCombo.getValue()) + ')';
       var lines = [
         '元件主題：' + themeSelect.value,
+        '遮罩：' + text(boxes.mask.options().mask) + '　顯示：' + text(boxes.mask.getText()) + '　資料：' + text(boxes.mask.getValue()),
+        '大小寫：' + text(boxes.letterCase.options().charcase) + '　資料：' + text(boxes.letterCase.getValue()),
         '姓名：' + text(boxes.name.getValue()),
         '金額：' + text(boxes.amount.getValue())
       ];
@@ -166,7 +236,11 @@
       }
       lines = lines.concat([
         '日期：' + text(boxes.date.getValue()),
-        '年月：' + text(boxes.month.getValue())
+        '日期時間：' + text(boxes.datetime.getValue()),
+        '年月：' + text(boxes.month.getValue()),
+        '右側微調：' + text(boxes.monthSpin.getText()) + '　資料：' + text(boxes.monthSpin.getValue()),
+        '左側微調：' + text(boxes.monthLeft.getValue()),
+        '空白年月：' + text(boxes.monthEmpty.getValue())
       ]);
       if (boxes.time) {
         lines.push(

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <title>PropertyGrid source smoke</title>
-  <link rel="stylesheet" href="../src/fabui.css?v=20260719-propertygrid-v1">
+  <link rel="stylesheet" href="../src/fabui.css?v=20261216-interactions-v1">
 </head>
 <body class="fg-theme-default">
   <div id="propertygrid-smoke" class="original-propertygrid-host">Original content</div>
   <pre id="result">{"complete":false}</pre>
   <script type="module">
-    import fabui from '../src/fabui.js?v=20260719-propertygrid-v1';
+    import fabui from '../src/fabui.js?v=20261216-interactions-v1';
 
     var host = document.getElementById('propertygrid-smoke');
     var result = document.getElementById('result');
@@ -18,6 +18,10 @@
     var checks = {};
 
     try {
+      //2026.12.16 by codex, Locale packs are external to the English core.
+      window.fabui = fabui;
+      await import('../src/locales/fabui-locale.zh-TW.js');
+      await import('../src/locales/fabui-locale.zh-CN.js');
       propertyGrid = new fabui.PropertyGrid(host, {
         showGroup: true,
         locale: 'zh-TW',

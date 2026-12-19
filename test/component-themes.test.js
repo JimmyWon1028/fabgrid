@@ -143,7 +143,7 @@ test('Mono theme keeps its icon assets SVG-only and maps every referenced file',
   );
   assert.match(
     css,
-    /\.fui-tree \.fui-tree-node-loading \.fui-tree-icon::before\s*\{[\s\S]*?background-image:\s*url\(['"]\.\/images\/loading\.svg['"]\)/
+    /\.fui-tree \.fui-tree-node-loading > \.fui-tree-icon::before\s*\{[\s\S]*?background-image:\s*url\(['"]\.\/images\/loading\.svg['"]\)/
   );
 });
 
@@ -184,7 +184,9 @@ test('Mono theme uses the Metro Gray palette with its own SVG icon layer', funct
   ));
   var monoAliases = monoComponents;
 
-  assert.deepEqual(monoGrid, metroGrid);
+  assert.deepEqual(monoGrid, Object.fromEntries(
+    Object.entries(metroGrid).filter(([, value]) => !/^url\(/.test(value))
+  ));
   Object.keys(metroComponents).forEach(function(name) {
     if (/^url\(/.test(metroComponents[name])) return;
     assert.equal(monoComponents[name], metroComponents[name], name);

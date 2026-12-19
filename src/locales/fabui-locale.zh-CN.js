@@ -208,6 +208,8 @@
     }, {
       increaseValueText: '增加数值',
       decreaseValueText: '减少数值',
+      invalidDateTimeText: '请输入有效的日期和时间。',
+      timeLabel: '时间',
       invalidTimeText: '请输入有效时间。'
     }, {
       openCalendarText: '打开日历',

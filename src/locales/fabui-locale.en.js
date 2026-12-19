@@ -230,6 +230,8 @@
     "EditBox": {
       "increaseValueText": "Increase value",
       "decreaseValueText": "Decrease value",
+      "invalidDateTimeText": "Please enter a valid date and time.",
+      "timeLabel": "Time",
       "invalidTimeText": "Please enter a valid time.",
       "openCalendarText": "Open calendar",
       "currentText": "Today",

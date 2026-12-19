@@ -3899,6 +3899,54 @@ test('Time uses string data while Date editor supports string and Date data type
   assert.equal(grid.columns[2].autoUnmask, false);
 });
 
+test('Grid implicit date and time masks agree on commit, copy and setCellData', function() {
+  const FabGrid = createFabGridFactory(createEditorDefinitions());
+  const grid = Object.create(FabGrid.prototype);
+  const item = {};
+  grid.view = [item];
+  grid._suppressObservedItemChange = 0;
+  grid.refreshCollectionView = () => true;
+  grid.editor = {};
+  for (const [editor, text, raw] of [['date', '2024/02/29', '20240229'], ['time', '15:10', '1510']]) {
+    const column = {binding: 'value', dataType: 'string', editor, autoUnmask: true};
+    grid.columns = grid.visibleColumns = [column];
+    grid.editor.value = item.value = text;
+    assert.equal(grid.getEditorValue(column), raw);
+    assert.equal(grid.getCellCopyText(0, 0), raw);
+    for (const value of [text, raw, '', null, 'invalid', editor === 'date' ? '2023/02/29' : '15:10:50']) {
+      assert.equal(grid.setCellData(0, 0, value), true);
+      assert.equal(item.value, value === text ? raw : value);
+    }
+    column.autoUnmask = false;
+    grid.setCellData(0, 0, text);
+    assert.equal(item.value, text);
+    assert.equal(grid.getEditorValue(column), editor === 'date' ? '2024-02-29' : text);
+  }
+});
+
+test('Grid copies and writes masked Date objects using the local calendar day', function() {
+  const FabGrid = createFabGridFactory(createEditorDefinitions());
+  const grid = Object.create(FabGrid.prototype);
+  const item = {};
+  grid.view = [item];
+  grid._suppressObservedItemChange = 0;
+  grid.refreshCollectionView = () => true;
+  for (const mask of ['9999/99/99', '9999-99-99', '9999/99', '9999-99']) {
+    for (const autoUnmask of [false, true]) {
+      const column = {binding: 'value', dataType: 'date', mask, autoUnmask};
+      grid.columns = grid.visibleColumns = [column];
+      const date = new Date(2024, 1, 29, 23, 59);
+      const text = '2024/02/29'.slice(0, mask.length).replaceAll('/', mask[4]);
+      const expected = autoUnmask ? text.replace(/\D/g, '') : text;
+      item.value = date;
+      assert.equal(grid.getCellCopyText(0, 0), expected);
+      assert.equal(item.value, date);
+      assert.equal(grid.setCellData(0, 0, date), true);
+      assert.equal(item.value, expected);
+    }
+  }
+});
+
 test('every Grid editor type defaults autoUnmask to false', function() {
   var FabGrid = createFabGridFactory(createEditorDefinitions());
   var grid = {

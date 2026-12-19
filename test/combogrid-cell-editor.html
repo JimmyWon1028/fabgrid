@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><title>ComboGrid cell editor checks</title></head>
 <body>
-  <form id="background"><input id="standalone"><input id="outside"><div id="grid" style="height:240px;width:650px"></div></form>
+  <form id="background"><input id="standalone"><input id="outside" style="color:var(--fui-control-icon)"><div id="grid" style="height:240px;width:650px"></div></form>
   <pre id="result">Running</pre>
   <script type="module">
     var checks = [];
@@ -34,7 +34,10 @@
       var canvas = document.createElement('canvas');
       var context = canvas.getContext('2d');
       context.font = style.font;
-      return context.measureText(input.value).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      //2026.12.15 by codex, Measure from the border box because input clientWidth may already exclude padding.
+      var available = input.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth) -
+        parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return context.measureText(input.value).width <= available;
     }
     //2026.10.30 by codex, Verify the rendered shared glyph instead of only checking button geometry.
     function clearGlyphVisible(button) {
@@ -50,16 +53,18 @@
     }
     function near(a, b) { return Math.abs(a - b) <= 1; }
     try {
+      var bundle = mode === 'full-min' ? '../dist/fabui.min' :
+        '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '');
       var css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = mode === 'source' ? '../src/fabui.css' : '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.css';
+      css.href = mode === 'source' ? '../src/fabui.css' : bundle + '.css';
       document.head.appendChild(css);
       await new Promise(function(resolve, reject) { css.onload = resolve; css.onerror = reject; });
       var fabui;
       if (mode === 'source') fabui = (await import('../src/fabui.js')).default;
       else {
         var script = document.createElement('script');
-        script.src = '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.js';
+        script.src = bundle + '.js';
         document.head.appendChild(script);
         await new Promise(function(resolve, reject) { script.onload = resolve; script.onerror = reject; });
         fabui = window.fabui;
@@ -117,6 +122,12 @@
       check('native editor fills the entire cell with square border', near(cellRect.left, editorRect.left) && near(cellRect.top, editorRect.top) && near(cellRect.width, editorRect.width) && near(cellRect.height, editorRect.height) && getComputedStyle(grid.editor).borderRadius === '0px');
       check('native editor shows clear then rightmost dropdown', grid.editorIconHost.children.length === 2 && grid.editorIconHost.lastElementChild.classList.contains('fg-editor-trigger-combogrid'));
       check('formal ComboGrid clear pseudo-element displays the shared multiplication sign', clearGlyphVisible(grid.editorIconHost.firstElementChild));
+      fabui.setConfig({ input: { focusBackgroundColor: '#A1B2C3' } });
+      check('ComboGrid uses the configured editor fill beneath the clear icon',
+        getComputedStyle(grid.editor).backgroundColor === 'rgb(161, 178, 195)' &&
+        getComputedStyle(grid.editorIconHost).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(grid.editorIconHost.firstElementChild).backgroundColor === 'rgba(0, 0, 0, 0)');
+      fabui.setConfig({ input: { focusBackgroundColor: '' } });
       key(grid.editor, 'F4');
       var popup = grid.comboGridPopup;
       check('formal editor reuses ComboGrid FabGrid dropdown', popup && popup.grid instanceof fabui.FabGrid && popup.grid.columns.length === 4);
@@ -180,6 +191,9 @@
       key(grid.editor, 'Delete');
       grid.columns[0].isRequired = true;
       check('required validation retains empty editor', grid.finishEditing(true) === false && grid.editing && data[0].choice === '010' && grid.editor.getAttribute('aria-invalid') === 'true');
+      check('invalid editor keeps the error fill under the icons',
+        getComputedStyle(grid.editor).backgroundColor === 'rgb(255, 243, 243)' &&
+        getComputedStyle(grid.editorIconHost).backgroundColor === 'rgba(0, 0, 0, 0)');
       grid.finishEditing(false);
       grid.columns[0].isRequired = false;
       grid.columns[0].stayOnInvalid = true;
@@ -244,6 +258,10 @@
       for (var col of [3, 4, 5, 6]) {
         start(0, col);
         check('existing editor column ' + col + ' still reserves overlay button space', parseFloat(getComputedStyle(grid.editor).paddingRight) >= grid.getEditorIconHostWidth() + 6);
+        var triggerStyle = getComputedStyle(grid.editorIconHost.lastElementChild);
+        check('right icon shows the editor fill in column ' + col,
+          getComputedStyle(grid.editor).backgroundColor === 'rgb(190, 252, 255)' &&
+          (col === 6 ? triggerStyle.backgroundColor === 'rgba(0, 0, 0, 0)' : triggerStyle.opacity === '0.6'));
         var triggerGlyph = getComputedStyle(grid.editorIconHost.firstElementChild, '::before');
         check('existing editor column ' + col + ' keeps its original pseudo-element content', triggerGlyph.content === '""');
         grid.finishEditing(false);
@@ -266,8 +284,12 @@
           check(theme + ' ' + text + ' fits standalone 100px and both buttons', fits(standalone.textbox()) && near(shellRect.width, 100) && standaloneArrow.right <= shellRect.right && standaloneClear.width >= 18 && standaloneClear.right <= standaloneArrow.left + 1);
           check(theme + ' ' + text + ' fits native 100px and both buttons', fits(grid.editor) && near(grid.editor.getBoundingClientRect().width, 100) && nativeClear.width === 18 && nativeArrow.width === 28 && nativeArrow.right <= grid.editor.getBoundingClientRect().right && nativeClear.right <= nativeArrow.left + 1);
         }
-        check(theme + ' native clear glyph is visible and inherits the shared theme icon color', clearGlyphVisible(grid.editorIconHost.firstElementChild) && getComputedStyle(grid.editorIconHost.firstElementChild, '::before').color === getComputedStyle(standalone.getIcon(1), '::before').color);
-        check(theme + ' standalone clear glyph remains visible', clearGlyphVisible(standalone.getIcon(1)));
+        check(theme + ' native clear glyph is visible and inherits the theme icon color', clearGlyphVisible(grid.editorIconHost.firstElementChild) && getComputedStyle(grid.editorIconHost.firstElementChild, '::before').color === getComputedStyle(document.getElementById('outside')).color);
+        check(theme + ' ComboGrid arrow shows the editor fill', getComputedStyle(grid.editorIconHost.lastElementChild).opacity === '0.6');
+        var clearStyle = getComputedStyle(standalone.getIcon(1));
+        check(theme + ' standalone clear uses only the shared SVG', standalone.getIcon(1).classList.contains('icon-clear-combo') &&
+          clearStyle.visibility === 'visible' && clearStyle.backgroundSize === '8px 8px' &&
+          clearStyle.backgroundImage.includes('image/svg+xml') && getComputedStyle(standalone.getIcon(1), '::before').content === 'none');
         key(grid.editor, 'F4');
         check(theme + ' formal dropdown body borders match FabGrid', sameBorders(popup.grid.root.querySelector('.fg-cell'), grid.root.querySelector('.fg-cell')));
         check(theme + ' formal dropdown header borders match FabGrid', sameBorders(popup.grid.root.querySelector('.fg-header-cell'), grid.root.querySelector('.fg-header-cell')) && sameBorders(popup.grid.root.querySelector('.fg-header'), grid.root.querySelector('.fg-header')));

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>fabui.EditBox 正式版 Demo</title>
-  <link rel="stylesheet" href="../dist/fabui.min.css?v=20260722-theme-css-split-v1">
+  <link rel="stylesheet" href="../dist/fabui.min.css?v=20261218-combogrid-scroll-v1">
   <script src="./js/theme-loader.js?v=20261214-demo-min-v1"></script>
   <style>
     body {
@@ -56,7 +56,7 @@
 </head>
 <body class="fg-theme-default">
   <h1>fabui.EditBox 正式版 Demo</h1>
-  <p class="intro">使用單一 <code>fabui.EditBox</code> class，透過 editor 選項切換文字、數字、日期、年月、清單與顏色編輯。</p>
+  <p class="intro">使用單一 <code>fabui.EditBox</code> class，透過 editor 選項切換文字、數字、日期、日期時間、年月、清單與顏色編輯。</p>
 
   <div class="form-row">
     <label for="calendar-theme">元件主題</label>
@@ -80,6 +80,27 @@
       <option value="mono">Mono</option>
     </select>
   </div>
+  <h2>保留輸入焦點</h2>
+  <p>先在「輸入測試」選取文字，再用滑鼠切換系統別。直接打字即可取代原本選取的文字。按 Tab 可跳到文字遮罩。</p>
+  <div class="form-row"><label for="edit-focus-origin">輸入測試</label><input id="edit-focus-origin" value="請選取這段文字"></div>
+  <div class="form-row"><label for="edit-focus-combo">系統別</label><input id="edit-focus-combo" value="1"></div>
+  <div class="form-row"><span>目前選值</span><output id="focus-result" aria-live="polite"></output></div>
+  <h2>文字與數字</h2>
+  <div class="form-row"><label for="edit-mask">文字遮罩</label><input id="edit-mask" placeholder="輸入數字後切換遮罩"></div>
+  <div class="actions">
+    <a data-fabui-button href="javascript:void(0)" data-mask="9999/99/99">日期</a>
+    <a data-fabui-button href="javascript:void(0)" data-mask="9999/99">年月</a>
+    <a data-fabui-button href="javascript:void(0)" data-mask="99:99">時分</a>
+    <a data-fabui-button href="javascript:void(0)" data-mask="99:99:99">時分秒</a>
+    <a data-fabui-button href="javascript:void(0)" data-mask="">移除遮罩</a>
+    <span id="mask-error" role="status"></span>
+  </div>
+  <div class="form-row"><label for="edit-case">英文大小寫</label><input id="edit-case" value="FabUI 中文-123"></div>
+  <div class="actions">
+    <a data-fabui-button href="javascript:void(0)" data-case="upper">大寫</a>
+    <a data-fabui-button href="javascript:void(0)" data-case="lower">小寫</a>
+    <a data-fabui-button href="javascript:void(0)" data-case="">取消轉換</a>
+  </div>
   <div class="form-row"><label for="edit-name">文字</label><input id="edit-name" value="王小明"></div>
   <div class="form-row"><label for="edit-two-buttons">兩個自訂按鈕</label><input id="edit-two-buttons" value="待搜尋內容"></div>
   <div class="form-row"><label for="edit-left-button">左側自訂按鈕</label><input id="edit-left-button" value="左側參照"></div>
@@ -88,7 +109,19 @@
   <div class="form-row"><label for="edit-spinner-right">Spinner right</label><input id="edit-spinner-right" value="20"></div>
   <div class="form-row"><label for="edit-spinner-left">Spinner left</label><input id="edit-spinner-left" value="30"></div>
   <div class="form-row"><label for="edit-date">日期</label><input id="edit-date" value="2026/07/17"></div>
+  <div class="form-row"><label for="edit-datetime">日期時間</label><input id="edit-datetime" value="2026/07/17 13:14:15"></div>
   <div class="form-row"><label for="edit-month">年月</label><input id="edit-month" value="2026/07"></div>
+  <h2>年月微調</h2>
+  <p>點選年份或月份，再用上下鍵或按住箭頭調整。年月須輸入六位數字。</p>
+  <div class="form-row"><label for="edit-month-spin">右側微調（必填）</label><input id="edit-month-spin" value="202612" required></div>
+  <div class="form-row"><label for="edit-month-left">左側微調</label><input id="edit-month-left" value="202601"></div>
+  <div class="form-row"><label for="edit-month-empty">空白年月</label><input id="edit-month-empty"></div>
+  <div class="form-row"><label for="edit-month-readonly">唯讀年月</label><input id="edit-month-readonly" value="202612" readonly></div>
+  <div class="form-row"><label for="edit-month-disabled">停用年月</label><input id="edit-month-disabled" value="202612" disabled></div>
+  <div class="actions">
+    <a data-fabui-button href="javascript:void(0)" id="verify-month">驗證必填年月</a>
+    <span role="status" id="month-status"></span>
+  </div>
   <div class="form-row"><label for="edit-time">時間</label><input id="edit-time" value="0930"></div>
   <div class="form-row"><label for="edit-time-seconds">時間 Spinner</label><input id="edit-time-seconds" value="235959"></div>
   <div class="form-row"><label for="edit-status">清單</label><input id="edit-status" value="active"></div>
@@ -101,9 +134,9 @@
 
   <pre id="editbox-output" aria-live="polite"></pre>
 
-  <script src="../dist/fabui.min.js"></script>
+  <script src="../dist/fabui.min.js?v=20261218-combogrid-scroll-v1"></script>
   <script src="../dist/locales/fabui-locale.zh-TW.min.js"></script>
-  <script src="./js/editbox-demo.js?v=20260729-color-palette-layout-v2"></script>
+  <script src="./js/editbox-demo.js?v=20261218-focusable-v1"></script>
   <script>
     window.mountFabUIEditBoxDemo(window.fabui);
   </script>

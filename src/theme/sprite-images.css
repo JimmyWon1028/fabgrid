@@ -1,0 +1,26 @@
+/*2026.12.18 by codex, Consume relative image variables beside the theme entries in source and bundled CSS. */
+:root :where(.fui-panel) :is(.fui-panel-tool-minimize, .fui-panel-tool-maximize, .fui-panel-tool-restore, .fui-panel-tool-close, .fui-panel-tool-collapse, .fui-panel-tool-expand),
+:root :where(.fui-window) :is(.fui-window-tool-minimize, .fui-window-tool-maximize, .fui-window-tool-restore, .fui-window-tool-close, .fui-window-tool-collapse, .fui-window-tool-expand) {
+  background-image: var(--fui-panel-tools);
+}
+
+:root :where(.fui-layout) :is(.fui-layout-button-up, .fui-layout-button-down, .fui-layout-button-left, .fui-layout-button-right) {
+  background-image: var(--fui-layout-arrows);
+}
+
+:root .fui-accordion .fui-accordion-toggle {
+  background-image: var(--fui-accordion-arrows);
+}
+
+:root .fui-tree .fui-tree-expander::before,
+:root .fui-tree .fui-tree-checkbox::before,
+:root .fui-tree .fui-tree-icon-folder::before,
+:root .fui-tree .fui-tree-icon-folder-open::before,
+:root .fui-tree .fui-tree-icon-file::before,
+:root .fui-tree .fui-tree-item-lines > :where(.fui-tree-node) > .fui-tree-indent-line::before {
+  background-image: var(--fui-tree-icons);
+}
+
+:root .fui-tree .fui-tree-node-loading > .fui-tree-icon::before {
+  background-image: var(--fui-tree-loading);
+}

@@ -1,4 +1,4 @@
-import { ComboPopup } from './combo-popup.js?v=20261001-combo-hotkeys-v2';
+import { ComboPopup } from './combo-popup.js?v=20261218-combo-scroll-v1';
 
 //2026.10.30 by codex, Reuse ComboPopup lifecycle and navigation with a virtualized FabGrid body.
 export function createComboGridPopupFactory(FabGrid) {
@@ -70,6 +70,18 @@ export function createComboGridPopupFactory(FabGrid) {
     return this;
   };
 
+  function isRowVisible(grid, index) {
+    var top = grid.getRowTop(index) - grid.bodyScroll.scrollTop;
+    return top >= 0 && top + grid.getRowHeight(index) <= grid.getScrollableContentHeight();
+  }
+
+  //2026.12.18 by codex, Skip rows already revealed by select() and use a full column index for Grid.
+  ComboGridPopup.prototype._scrollRowIntoView = function(index) {
+    var grid = this.grid;
+    if (!this.visible || !grid || !grid.visibleColumns.length || isRowVisible(grid, index)) return;
+    grid.scrollIntoView(index, grid.columns.indexOf(grid.visibleColumns[0]));
+  };
+
   ComboGridPopup.prototype.measureContentWidth = function() {
     return this.grid ? this.grid.columns.reduce(function(total, column) {
       return total + (column.visible === false ? 0 : column.renderWidth || 100);
@@ -86,10 +98,13 @@ export function createComboGridPopupFactory(FabGrid) {
     var below = Math.max(0, viewportHeight - rect.bottom - 6);
     var wantedHeight = this.options.panelHeight === 'auto' ?
       33 + this.items.length * 30 : parseFloat(this.options.panelHeight) || 300;
+    //2026.12.18 by codex, Apply both height bounds before choosing the opening direction.
+    wantedHeight = Math.max(wantedHeight, parseFloat(this.options.panelMinHeight) || 0);
+    wantedHeight = Math.min(wantedHeight, parseFloat(this.options.panelMaxHeight) || wantedHeight);
     var openAbove = this.options.panelValign === 'top' || (below < wantedHeight && above > below);
     var available = openAbove ? above : below;
     var width = parseFloat(this.options.panelWidth) || rect.width;
-    var height;
+    var height = Math.min(wantedHeight, available);
     var node = anchor;
     var zIndex = 1;
     var target = document.fullscreenElement || document.body;
@@ -97,8 +112,9 @@ export function createComboGridPopupFactory(FabGrid) {
     if (this.options.fitContent) width = Math.max(width, this.measureContentWidth());
     width = Math.max(width, parseFloat(this.options.panelMinWidth) || 0);
     width = Math.min(width, parseFloat(this.options.panelMaxWidth) || width, Math.max(0, viewportWidth - 12));
-    wantedHeight = Math.max(wantedHeight, parseFloat(this.options.panelMinHeight) || 0);
-    height = Math.min(wantedHeight, parseFloat(this.options.panelMaxHeight) || wantedHeight, available);
+    //2026.12.18 by codex, Keep a visible preview in view without undoing manual scrolling.
+    var keepActive = this.grid && this.activeIndex >= 0 &&
+      (height < this._layoutHeight || width < this._layoutWidth) && isRowVisible(this.grid, this.activeIndex);
     while (node) {
       var value = parseInt(window.getComputedStyle(node).zIndex, 10);
       if (Number.isFinite(value)) zIndex = Math.max(zIndex, value + 1);
@@ -119,6 +135,7 @@ export function createComboGridPopupFactory(FabGrid) {
       this._layoutWidth = width;
       this._layoutHeight = height;
       this.grid.refresh();
+      if (keepActive) this._scrollRowIntoView(this.activeIndex);
     }
     return this;
   };

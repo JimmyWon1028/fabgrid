@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>FabUI percentage field widths</title>
+<link rel="stylesheet" href="../src/fabui.css?v=20261219-memo-inset-v1">
+<pre id="result">Running</pre>
+<script type="module">
+  import ui from '../src/fabui.js?v=20261219-memo-scroll-v2';
+
+  const result = document.querySelector('#result');
+  const width = node => node.getBoundingClientRect().width;
+  const shell = box => box.textbox().closest('.fui-textbox');
+  const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  let count = 0;
+  let theme;
+  function check(ok, name) {
+    if (!ok) throw Error(theme + ' ' + name);
+    count++;
+  }
+  function near(actual, expected, name) {
+    check(Math.abs(actual - expected) < 0.1, name + ' ' + actual + ' vs ' + expected);
+  }
+  function input(parent, type = 'text') {
+    const node = parent.appendChild(document.createElement('input'));
+    node.type = type;
+    return node;
+  }
+
+  async function run() {
+    const body = document.body.appendChild(document.createElement('div'));
+    const win = new ui.Window(body, { width: 960, height: 380, animate: false });
+    const root = body.appendChild(document.createElement('div'));
+    root.innerHTML = '<div data-region="center"></div>';
+    const layout = new ui.Layout(root, { fit: true, bodyPadding: 0, regions: { center: { noheader: true } } });
+    const pages = layout.panel('center').body().appendChild(document.createElement('div'));
+    pages.innerHTML = '<div title="One"></div><div title="Two"></div>';
+    const tabs = new ui.Tabs(pages, { fit: true });
+    const page = tabs.getTab(1);
+    const table = page.appendChild(document.createElement('table'));
+    table.style.font = '14px Arial';
+    const first = table.insertRow();
+    const second = table.insertRow();
+    const cells = [first, first, first, second, second].map(row => row.insertCell());
+    for (const cell of cells) cell.style.padding = '1px';
+    const size = { width: '100%', height: 30 };
+    const file = new ui.FileBox(input(cells[0], 'file'), { ...size, buttonText: '選擇檔案', buttonAlign: 'right' });
+    const combo = new ui.EditBox(input(cells[1]), { ...size, editor: 'combo', editable: false, clearButton: false });
+    const text = new ui.EditBox(input(cells[2]), { ...size, clearButton: true });
+    const toggle = new ui.SwitchButton(input(first.insertCell(), 'checkbox'));
+    const numbers = cells.slice(3).map(cell => new ui.EditBox(input(cell), { ...size, editor: 'number' }));
+    const boxes = [file, combo, text, ...numbers];
+    tabs.select(1);
+    await frame();
+    function verify(fraction) {
+      boxes.forEach((box, i) => {
+        near(width(shell(box)), (width(cells[i]) - 2) * fraction, 'cell ' + i);
+        near(shell(box).getBoundingClientRect().height, 30, 'height');
+      });
+      const button = file.button().getBoundingClientRect();
+      const field = shell(file).getBoundingClientRect();
+      check(button.width > 0 && button.left >= field.left && button.right <= field.right, 'picker bounds');
+    }
+    const natural = width(cells[0]);
+    check(natural > width(file.button()), 'space for filename');
+    cells.forEach(cell => near(width(cell), natural, 'auto columns'));
+    verify(1);
+    const transfer = new DataTransfer();
+    const name = 'Long filename '.repeat(10) + '.xlsx';
+    transfer.items.add(new File(['data'], name));
+    file.hostElement.files = transfer.files;
+    file.hostElement.dispatchEvent(new Event('change', { bubbles: true }));
+    check(file.getValue() === name, 'file selection');
+    near(width(cells[0]), natural, 'filename does not widen column');
+    file.clear();
+    check(!file.files().length && !file.getValue(), 'clear');
+
+    table.style.tableLayout = 'fixed';
+    table.style.width = '100%';
+    verify(1);
+    const before = width(table);
+    win.resize(640, 340);
+    await frame();
+    await frame();
+    check(width(table) < before, 'window, layout and tabs resize');
+    verify(1);
+    for (const percent of [62.5, 50, 50, 100]) {
+      boxes.forEach(box => box.resize(percent + '%', 30));
+      verify(percent / 100);
+    }
+    const div = page.appendChild(document.createElement('div'));
+    div.style.width = '420px';
+    //2026.12.19 by codex, Reflow the memo by resizing its parent without calling the editor API.
+    const memo = new ui.EditBox(input(div), {
+      width: '100%', height: 64, multiline: true, clearButton: true, icons: ['icon-edit'], value: 'word '.repeat(20)
+    });
+    const area = memo.textbox();
+    const edit = memo.getIcon(0);
+    const right = node => node.getBoundingClientRect().right;
+    await frame();
+    check(area.scrollHeight === area.clientHeight, 'wide memo fits');
+    const edge = right(shell(memo)) - right(edit);
+    div.style.width = '150px';
+    await frame();
+    check(area.scrollHeight > area.clientHeight, 'narrow memo wraps');
+    check(right(edit) <= right(area) - (area.offsetWidth - area.clientWidth), 'wrapped memo scrollbar');
+    div.style.width = '420px';
+    await frame();
+    near(right(shell(memo)) - right(edit), edge, 'wide memo restores icons');
+    memo.dispose();
+    const plain = new ui.EditBox(input(div), { width: '50%' });
+    const picker = new ui.FileBox(input(div, 'file'), { width: '50%', buttonAlign: 'left' });
+    for (const box of [plain, picker]) {
+      near(width(shell(box)), 210, 'half of div');
+      box.resize(200);
+      near(width(shell(box)), 200, 'numeric');
+      box.resize('180px');
+      near(width(shell(box)), 180, 'pixels');
+      box.resize('75%');
+      near(width(shell(box)), 315, 'back to percent');
+    }
+    div.style.width = '320px';
+    for (const box of [plain, picker]) near(width(shell(box)), 240, 'parent resize');
+    for (const labelPosition of ['before', 'after', 'top']) {
+      picker.setOptions({ label: 'File', labelPosition, labelWidth: 80, width: '100%' });
+      div.style.width = '320px';
+      near(width(shell(picker)), labelPosition === 'top' ? 320 : 240, 'label ' + labelPosition);
+      div.style.width = '76px';
+      const button = picker.button().getBoundingClientRect();
+      const parent = div.getBoundingClientRect();
+      check(button.width > 0 && button.left >= parent.left && button.right <= parent.right, 'narrow ' + labelPosition);
+    }
+    for (const control of [plain, picker, ...boxes, toggle, tabs, layout, win]) control.destroy();
+    body.remove();
+  }
+
+  try {
+    for (theme of ui.FileBox.themes) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '../src/theme/fabgrid.' + theme + '.css';
+      await new Promise((resolve, reject) => {
+        link.onload = resolve;
+        link.onerror = reject;
+        document.head.append(link);
+      });
+      await run();
+      link.remove();
+    }
+    result.textContent = 'PASS ' + count + ' checks across ' + ui.FileBox.themes.length + ' themes';
+  } catch (error) {
+    result.textContent = 'FAIL ' + count + ' ' + error.stack;
+  }
+</script>
+</html>

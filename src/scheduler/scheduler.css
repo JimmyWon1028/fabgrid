@@ -25,9 +25,9 @@
   outline: none;
 }
 
-.fui-scheduler *,
-.fui-scheduler *::before,
-.fui-scheduler *::after {
+.fui-scheduler :where([class^="fui-scheduler-"], [class*=" fui-scheduler-"]),
+.fui-scheduler :where([class^="fui-scheduler-"], [class*=" fui-scheduler-"])::before,
+.fui-scheduler :where([class^="fui-scheduler-"], [class*=" fui-scheduler-"])::after {
   box-sizing: border-box;
 }
 
@@ -646,7 +646,8 @@
   gap: 10px;
 }
 
-.fui-scheduler-editor input[type="time"] {
+.fui-scheduler-editor-time {
+  box-sizing: border-box;
   width: 100%;
   height: 32px;
   padding: 4px 8px;

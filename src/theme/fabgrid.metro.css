@@ -1,6 +1,26 @@
 /*! FabGrid theme metro | performance-first data grid */
 @import './metro/tabs.css?v=20260724-native-elements-v2';
-@import './metro/components.css?v=20260731-tree-icons-v1';
+@import './metro/components.css?v=20261219-messager-title-v1';
+@import './sprite-images.css?v=20261218-theme-images-v1';
+
+:root .fui-panel,
+:root .fui-window {
+  --fui-panel-tools: url('metro/images/panel_tools.png');
+}
+
+:root .fui-layout {
+  --fui-layout-arrows: url('metro/images/layout_arrows.png');
+}
+
+:root .fui-accordion {
+  --fui-accordion-arrows: url('metro/images/accordion_arrows.png');
+}
+
+:root .fui-tree {
+  --fui-tree-icons: url('metro/images/tree_icons.png');
+  --fui-tree-loading: url('metro/images/loading.gif');
+}
+
 :root .fg-root,
 :root .fui-tabs {
   --fg-border: #ccc;
@@ -101,22 +121,22 @@
   border-color: #ffbe80;
 }
 
-:root .fg-root .pagination-first {
+:root .fg-root .fg-pagination-icon.pagination-first {
   background: url('metro/images/pagination_icons.png') no-repeat 0 center;
 }
 
-:root .fg-root .pagination-prev {
+:root .fg-root .fg-pagination-icon.pagination-prev {
   background: url('metro/images/pagination_icons.png') no-repeat -16px center;
 }
 
-:root .fg-root .pagination-next {
+:root .fg-root .fg-pagination-icon.pagination-next {
   background: url('metro/images/pagination_icons.png') no-repeat -32px center;
 }
 
-:root .fg-root .pagination-last {
+:root .fg-root .fg-pagination-icon.pagination-last {
   background: url('metro/images/pagination_icons.png') no-repeat -48px center;
 }
 
-:root .fg-root .pagination-load {
+:root .fg-root .fg-pagination-icon.pagination-load {
   background: url('metro/images/pagination_icons.png') no-repeat -64px center;
 }

@@ -259,7 +259,7 @@ test('Window built-in tool icons do not change on mouse hover', function() {
   assert.match(css, /\.fui-window-tool:focus-visible/);
 });
 
-test('Window collapses to an approximately 38px title bar', function() {
+test('Window preserves the 38px collapse minimum outside visible thin headers', function() {
   var css = readFileSync(
     new URL('../src/window/window.css', import.meta.url),
     'utf8'
@@ -281,7 +281,7 @@ test('Window collapses to an approximately 38px title bar', function() {
   );
   assert.match(
     css,
-    /\.fui-window-collapsed \.fui-window-header,\s*(?::root\s+)?\.fui-window-minimized \.fui-window-header\s*\{[\s\S]*?min-height:\s*26px;[\s\S]*?flex-basis:\s*26px;[\s\S]*?padding-bottom:\s*5px;/
+    /\.fui-window-collapsed > \.fui-window-header,\s*(?::root\s+)?\.fui-window-minimized > \.fui-window-header\s*\{[\s\S]*?min-height:\s*26px;[\s\S]*?flex-basis:\s*26px;[\s\S]*?padding-bottom:\s*5px;/
   );
   assert.match(source, /return Math\.max\(38,/);
   assert.ok(collapsedClassIndex >= 0);
@@ -366,7 +366,7 @@ test('Window minimized state remains visible and exposes restore', function() {
   );
   assert.match(
     css,
-    /\.fui-window-minimized \.fui-window-tool-collapse,[\s\S]*?\.fui-window-minimized \.fui-window-tool-maximize[\s\S]*?display:\s*none;/
+    /\.fui-window-minimized > :where\(\.fui-window-header\) > :where\(\.fui-window-tools\) > \.fui-window-tool-collapse,[\s\S]*?\.fui-window-minimized > :where\(\.fui-window-header\) > :where\(\.fui-window-tools\) > \.fui-window-tool-maximize[\s\S]*?display:\s*none;/
   );
   assert.match(
     css,
@@ -400,4 +400,59 @@ test('Window minimized state remains visible and exposes restore', function() {
     source,
     /self\._setVisible\(false\)[\s\S]*?self\.windowElement\.classList\.remove\('fui-window-minimized-visual'\)/
   );
+});
+
+test('Window reads percentage styles and retains pixel options across partial resizes', function() {
+  const win = Object.create(coreFabui.Window.prototype);
+  win.hostElement = {
+    style: { width: '62.5%', height: '240px' },
+    getAttribute: () => null
+  };
+  const sizes = win._readElementOptions();
+  assert.deepEqual(sizes, { width: '62.5%', height: 240 });
+  win.windowElement = { style: {} };
+  win.options = { ...coreFabui.Window.defaults, ...sizes, closed: true, constrain: true };
+  const bounds = { width: 800, height: 600 };
+  win._getBounds = () => bounds;
+  win.resize(sizes, undefined, true);
+  assert.equal(win.options.width, 500);
+  assert.equal(win.options.height, 240);
+  bounds.width = 960;
+  win.resize({ height: '40%' }, undefined, true);
+  assert.equal(win.options.width, 600);
+  assert.equal(win.options.height, 240);
+  win.resize(320, undefined, true);
+  bounds.width = 1000;
+  bounds.height = 750;
+  win.resize(undefined, undefined, true);
+  assert.equal(win.options.width, 320);
+  assert.equal(win.options.height, 300);
+  assert.equal(win.windowElement.style.height, '300px');
+});
+
+test('Maximized windows track the available rectangle independently of normal dimensions', () => {
+  const win = Object.create(coreFabui.Window.prototype);
+  win.options = { ...coreFabui.Window.defaults, closed: true, maximized: true };
+  win.windowElement = { style: {} };
+  win._getBounds = () => ({ width: 1349, height: 693 });
+  win.resize(1050, 780, true);
+  assert.equal(win._tracksBounds(), true);
+  assert.deepEqual(win._getRect(), { left: 0, top: 0, width: 1349, height: 693 });
+  win.options.maximized = false;
+  assert.equal(win._tracksBounds(), false);
+  win.resize('60%', 480, true);
+  assert.equal(win._tracksBounds(), true);
+});
+
+test('Window centers the requested frame including the footer without adding button height', function() {
+  const win = Object.create(coreFabui.Window.prototype);
+  win.windowElement = { style: {} };
+  win._getBounds = () => ({ width: 1349, height: 686 });
+  for (const [width, height, left, top] of [[250, 300, 550, 193], [300, 200, 525, 243]]) {
+    win.options = { width, height, constrain: true, border: 'thin', footer: {} };
+    win.center(true);
+    assert.deepEqual(win.windowElement.style, {
+      left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px'
+    });
+  }
 });

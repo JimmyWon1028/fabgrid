@@ -1,5 +1,14 @@
 :root .fui-window,
-:root .fui-window * {
+:root .fui-window :where(
+  .fui-window-header,
+  .fui-window-icon,
+  .fui-window-title,
+  .fui-window-tools,
+  .fui-window-tool,
+  .fui-window-body,
+  .fui-window-footer,
+  .fui-window-resize
+) {
   box-sizing: border-box;
 }
 
@@ -31,8 +40,12 @@
   border-radius: var(--fui-window-border-radius);
   outline: 0;
   background: var(--fui-window-frame);
-  color: var(--fui-window-body-text);
   font: var(--fui-window-font-size) Arial, sans-serif;
+}
+
+/*2026.12.18 by codex, Let custom content inherit its own colors without changing the frame controls. */
+:root .fui-window:where(:not(.fui-window-custom-body)) {
+  color: var(--fui-window-body-text);
 }
 
 :root .fui-window[hidden],
@@ -74,6 +87,26 @@
 
 :root .fui-window-title-with-icon {
   padding-left: 20px;
+}
+
+/*2026.12.17 by codex, Align only populated icon titles above a standard action row. Keep the tool gutter. */
+:root :where(.fui-window:not(.fui-window-thin-border, .fui-window-no-border, .fui-window-collapsed, .fui-window-minimized)) >
+  .fui-window-header:where(:not([hidden]):has(
+    ~ .fui-window-footer:not([hidden]) > [data-fui-window-actions]:only-child:not([hidden], [class], [id], [style]) >
+      .fui-button:not(.fui-button-custom-style, .fui-button-plain, .fui-button-outline)
+  ):not(:has(~ .fui-window-footer > [data-fui-window-actions] > :is(:not(.fui-button), .fui-menu-button)))):where(:has(> .fui-window-title-with-icon:not(:empty))) {
+  padding-left: 0;
+}
+
+:root :where(.fui-window:not(.fui-window-thin-border, .fui-window-no-border, .fui-window-collapsed, .fui-window-minimized)) >
+  .fui-window-header:where(:not([hidden]):has(
+    ~ .fui-window-footer:not([hidden]) > [data-fui-window-actions]:only-child:not([hidden], [class], [id], [style]) >
+      .fui-button:not(.fui-button-custom-style, .fui-button-plain, .fui-button-outline)
+  ):not(:has(~ .fui-window-footer > [data-fui-window-actions] > :is(:not(.fui-button), .fui-menu-button)))) >
+  .fui-window-title-with-icon:where(:not(:empty)) {
+  height: 20px;
+  line-height: 20px;
+  padding-left: 18px;
 }
 
 :root .fui-window-icon {
@@ -127,11 +160,19 @@
   min-width: 0;
   min-height: 0;
   flex: 1 1 auto;
+  border: 1px solid var(--fui-window-border);
+}
+
+:root :where(.fui-window:not(.fui-window-custom-body)) > .fui-window-body {
   overflow: auto;
   padding: 12px;
-  border: 1px solid var(--fui-window-border);
   background: var(--fui-window-body-bg);
   color: var(--fui-window-body-text);
+}
+
+/*2026.12.18 by codex, Leave explicit custom overflow rules in control of scrolling. */
+:where(:root .fui-window-custom-body.fui-window-auto-height > .fui-window-body) {
+  overflow: auto;
 }
 
 :root .fui-window-footer {
@@ -218,18 +259,18 @@
   min-height: 38px;
 }
 
-:root .fui-window-collapsed .fui-window-header,
-:root .fui-window-minimized .fui-window-header {
+:root .fui-window-collapsed > .fui-window-header,
+:root .fui-window-minimized > .fui-window-header {
   min-height: 26px;
   flex-basis: 26px;
   padding-bottom: 5px;
 }
 
-:root .fui-window-maximized .fui-window-resize,
-:root .fui-window-collapsed .fui-window-resize,
-:root .fui-window-minimized .fui-window-resize,
-:root .fui-window-minimized .fui-window-tool-collapse,
-:root .fui-window-minimized .fui-window-tool-maximize {
+:root .fui-window-maximized > .fui-window-resize,
+:root .fui-window-collapsed > .fui-window-resize,
+:root .fui-window-minimized > .fui-window-resize,
+:root .fui-window-minimized > :where(.fui-window-header) > :where(.fui-window-tools) > .fui-window-tool-collapse,
+:root .fui-window-minimized > :where(.fui-window-header) > :where(.fui-window-tools) > .fui-window-tool-maximize {
   display: none;
 }
 
@@ -243,6 +284,7 @@
   min-height: 0;
 }
 
+:root .fui-window-maximized.fui-window-inline,
 :root .fui-window-minimized.fui-window-inline {
   position: absolute;
 }
@@ -256,8 +298,69 @@
   padding: 0;
 }
 
-:root .fui-window-thin-border .fui-window-header {
-  padding: 5px 87px 6px 5px;
+/*2026.12.17 by codex, Let a collapsed thin window fit its visible header and frame. */
+:root .fui-window-thin-border.fui-window-collapsed:not(.fui-window-minimized):has(> .fui-window-header:not([hidden])) {
+  min-height: 0;
+}
+
+/*2026.12.15 by codex, Keep the thin frame's separators on the header and footer only. */
+:root .fui-window-thin-border > .fui-window-header {
+  flex-basis: 32px;
+  min-height: 32px;
+  padding: 5px 5px 6px;
+  border-bottom: 1px solid var(--fui-window-border);
+}
+
+:root .fui-window-thin-border > .fui-window-header > .fui-window-title {
+  height: 20px;
+  margin-right: var(--fui-window-tools-width);
+  line-height: 20px;
+}
+
+:root .fui-window-thin-border > .fui-window-header > .fui-window-title-with-icon {
+  padding-left: 18px;
+}
+
+:root .fui-window-thin-border > .fui-window-header > .fui-window-icon {
+  top: 7px;
+  left: 6px;
+}
+
+:root .fui-window-thin-border > .fui-window-header > .fui-window-tools {
+  top: 7px;
+  right: 6px;
+  height: 16px;
+}
+
+:root .fui-window-thin-border > .fui-window-body {
+  border: 0;
+}
+
+:root .fui-window-thin-border > .fui-window-footer {
+  padding: 5px 8px 8px;
+  border-width: 0;
+  border-top: 1px solid var(--fui-window-footer-border);
+}
+
+/*2026.12.17 by codex, Overlap the body border with the action separator without changing layout height. */
+:root .fui-window:not(.fui-window-thin-border, .fui-window-no-border) > .fui-window-footer:has(
+  > [data-fui-window-actions]:only-child:not([hidden], [class], [id], [style]) > .fui-button
+):not(:has(> [data-fui-window-actions] > :is(:not(.fui-button), .fui-menu-button))) {
+  position: relative;
+  top: -1px;
+  padding: 5px;
+  border-top: 1px solid var(--fui-window-footer-border);
+}
+
+/*2026.12.17 by codex, Reuse the thin window layout only for the sole, unstyled button row. */
+:where(:root .fui-window:not(.fui-window-thin-border, .fui-window-no-border) > .fui-window-footer >
+  [data-fui-window-actions]:only-child:has(> .fui-button):not([hidden], [class], [id], [style], :has(> :is(:not(.fui-button), .fui-menu-button)))),
+:where(:root .fui-window-thin-border > .fui-window-footer > [data-fui-window-actions]:has(> .fui-button):not([hidden], [class], [id], [style], :has(> :not(.fui-button)))) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
 }
 
 :root .fui-window-interacting {
@@ -295,6 +398,7 @@
   --fui-window-body-bg: #fff;
   --fui-window-body-text: #000;
   --fui-window-footer-bg: #f4f4f4;
+  --fui-window-footer-border: #ddd;
   --fui-window-footer-text: #000;
   --fui-window-tool-hover: #eaf2ff;
   --fui-window-tool-radius: 3px;

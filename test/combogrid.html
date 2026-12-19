@@ -31,9 +31,11 @@
       return event;
     }
     try {
+      var bundle = mode === 'full-min' ? '../dist/fabui.min' :
+        '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '');
       var css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = mode === 'source' ? '../src/fabui.css' : '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.css';
+      css.href = mode === 'source' ? '../src/fabui.css' : bundle + '.css';
       document.head.appendChild(css);
       await new Promise(function(resolve, reject) { css.onload = resolve; css.onerror = reject; });
       var fabui;
@@ -41,7 +43,7 @@
         fabui = (await import('../src/fabui.js')).default;
       } else {
         var script = document.createElement('script');
-        script.src = '../dist/fabui.lite' + (mode === 'lite-min' ? '.min' : '') + '.js';
+        script.src = bundle + '.js';
         document.head.appendChild(script);
         await new Promise(function(resolve, reject) { script.onload = resolve; script.onerror = reject; });
         fabui = window.fabui;
@@ -96,12 +98,134 @@
       document.getElementById('outside').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       check('outside pointer closes without committing', !popup.visible && combo.getValue() === '3' && !popup._openEventsBound);
       combo.focus().showPanel();
-      var legacy = new fabui.EditBox('#legacy', { type: 'combo', data: [{ value: 'a', text: 'Alpha' }, { value: 'b', text: 'Beta' }], value: 'a' });
+      var events = [];
+      var legacy = new fabui.EditBox('#legacy', {
+        type: 'combo', data: [{ value: 'a', text: 'Alpha' }, { value: 'b', text: 'Beta' }], value: 'a',
+        editable: false, clearButton: true,
+        icons: [
+          { iconCls: 'icon-refwin', onClick: function(e) { events.push('ref' + e.data.index); } },
+          { iconCls: 'icon-search', width: 21 }
+        ],
+        onClickIcon: function(index) { events.push('icon' + index); },
+        onChange: function(value, oldValue) { events.push(oldValue + '>' + value); }
+      });
       legacy.showPanel();
       check('opening existing ComboBox closes ComboGrid', !popup.visible && legacy._control._panelVisible);
       key(legacy.textbox(), 'ArrowDown');
       key(legacy.textbox(), 'Enter');
       check('existing ComboBox still maps selection', legacy.getValue() === 'b' && legacy.getText() === 'Beta');
+      var ref = legacy.getIcon(0);
+      var arrow = legacy.getIcon(2);
+      var clear = legacy.getIcon(3);
+      var arrowLeft = arrow.getBoundingClientRect().left;
+      check('clear precedes both icons and arrow without changing indices', clear.getBoundingClientRect().right <= ref.getBoundingClientRect().left &&
+        ref.offsetWidth === 26 && legacy.getIcon(1).offsetWidth === 21 && arrow.offsetWidth === 26 && clear.offsetWidth === 26);
+      fabui.setConfig({ input: { focusBackgroundColor: '#BEFCFF' } });
+      combo.focus();
+      var gridAddon = getComputedStyle(control._trigger.parentElement);
+      check('ComboGrid fill continues behind the clear and dropdown icons',
+        gridAddon.backgroundColor === 'rgb(190, 252, 255)' &&
+        getComputedStyle(combo.textbox()).borderTopRightRadius === '0px');
+      legacy.focus();
+      check('ComboGrid blur removes the icon fill', gridAddon.backgroundColor === 'rgba(0, 0, 0, 0)');
+      var inputStyle = getComputedStyle(legacy.textbox());
+      var comboAddon = getComputedStyle(arrow.parentElement);
+      check('selection-only combo keeps the focus color', inputStyle.backgroundColor === 'rgb(190, 252, 255)');
+      check('ComboBox custom icons and arrow share the input fill',
+        comboAddon.backgroundColor === inputStyle.backgroundColor && inputStyle.borderTopRightRadius === '0px');
+      fabui.setConfig({ input: { focusBackgroundColor: '#A1B2C3' } });
+      check('focused ComboBox icons follow config changes', comboAddon.backgroundColor === 'rgb(161, 178, 195)');
+      fabui.setConfig({ input: { focusBackgroundColor: '#BEFCFF' } });
+      events.length = 0;
+      legacy.readonly(true);
+      check('readonly ComboBox drops the icon fill', comboAddon.backgroundColor === 'rgba(0, 0, 0, 0)');
+      clear.click();
+      check('readonly clears focus fill and blocks clearing', inputStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && legacy.getValue() === 'b' && !events.length);
+      legacy.readonly(false);
+      check('toggle restores focus fill', inputStyle.backgroundColor === 'rgb(190, 252, 255)');
+      var textSource = document.body.appendChild(document.createElement('input'));
+      var textBox = new fabui.EditBox(textSource, {
+        editor: 'text', width: 120, value: 'DFFDSFDSF', clearButton: true, icons: ['icon-refwin']
+      });
+      textBox.focus();
+      var textInput = textBox.textbox();
+      var textClear = textBox.getIcon(1);
+      var refLeft = textBox.getIcon(0).getBoundingClientRect().left;
+      var addonStyle = getComputedStyle(textClear.parentElement);
+      check('single-line text reserves the reference width against the outer box',
+        textInput.offsetWidth === textInput.parentElement.offsetWidth - textBox.getIcon(0).offsetWidth &&
+        textClear.getBoundingClientRect().right === refLeft);
+      check('focus fill continues through the icon area', addonStyle.backgroundColor === 'rgb(190, 252, 255)' &&
+        getComputedStyle(textInput).borderTopRightRadius === '0px');
+      textBox.readonly(true);
+      check('readonly removes the icon focus fill', addonStyle.backgroundColor === 'rgba(0, 0, 0, 0)');
+      var shellStyle = getComputedStyle(textInput.closest('.fui-textbox'));
+      check('readonly keeps the gray background on focus', shellStyle.backgroundColor === 'rgb(226, 226, 226)');
+      textInput.blur();
+      check('readonly keeps the same gray after blur', shellStyle.backgroundColor === 'rgb(226, 226, 226)');
+      textBox.disable();
+      check('disabled retains its own fill', shellStyle.backgroundColor === 'rgb(245, 245, 245)');
+      textBox.enable().focus();
+      textBox.readonly(false);
+      textClear.click();
+      check('overlaid clear keeps the reference icon fixed', !textBox.getValue() && textBox.getIcon(0).getBoundingClientRect().left === refLeft);
+      textBox.destroy();
+      textSource.remove();
+      if (mode === 'source' || mode === 'full-min') {
+        ['number', 'time', 'color'].forEach(function(type) {
+          var source = document.body.appendChild(document.createElement('input'));
+          var box = new fabui.EditBox(source, { editor: type, spinner: type !== 'color' });
+          var input = box.textbox();
+          var addon = input.nextElementSibling;
+          box.focus();
+          check(type + ' right-side control shares the input fill',
+            addon.offsetWidth > 0 && getComputedStyle(addon).backgroundColor === 'rgb(190, 252, 255)' &&
+            getComputedStyle(input).backgroundColor === 'rgb(190, 252, 255)' &&
+            getComputedStyle(input).borderTopRightRadius === '0px');
+          box.disable();
+          check(type + ' disabled removes the icon fill', getComputedStyle(addon).backgroundColor === 'rgba(0, 0, 0, 0)');
+          box.destroy();
+          source.remove();
+        });
+        ['9999/99/99', '9999/99'].forEach(function(mask) {
+          var dateSource = document.body.appendChild(document.createElement('input'));
+          var dateBox = new fabui.EditBox(dateSource, { editor: 'date', width: 120, mask: mask });
+          var trigger = dateBox.getIcon(0);
+          var dateAddon = getComputedStyle(trigger.parentElement);
+          dateBox.focus();
+          check(mask + ' focus fill extends behind the calendar icon',
+            dateAddon.backgroundColor === 'rgb(190, 252, 255)' &&
+            dateAddon.backgroundColor === getComputedStyle(dateBox.textbox()).backgroundColor);
+          dateBox.readonly(true);
+          check(mask + ' readonly removes the calendar focus fill', dateAddon.backgroundColor === 'rgba(0, 0, 0, 0)');
+          dateBox.readonly(false);
+          check(mask + ' editable restores the calendar focus fill', dateAddon.backgroundColor === 'rgb(190, 252, 255)');
+          dateBox.textbox().blur();
+          check(mask + ' blur removes the calendar focus fill', dateAddon.backgroundColor === 'rgba(0, 0, 0, 0)');
+          dateBox.destroy();
+          dateSource.remove();
+        });
+      }
+      fabui.setConfig({ input: { focusBackgroundColor: '' } });
+      ref.click();
+      legacy.on('change', function() { events.push('change'); });
+      clear.click();
+      legacy.textbox().blur();
+      await settle();
+      check('clear uses the combo selection and change events once', events.join(',') === 'ref0,icon0,b>,change,icon3');
+      check('blur does not restore the selection or move the arrow', !legacy.getValue() && !legacy.getText() &&
+        !document.getElementById('legacy').value && getComputedStyle(clear).visibility === 'hidden' && arrow.getBoundingClientRect().left === arrowLeft);
+      var select = document.createElement('select');
+      select.add(new Option('Alpha', 'a'));
+      select.add(new Option('Beta', 'b'));
+      document.body.appendChild(select);
+      var picker = new fabui.EditBox(select, { value: 'b', clearButton: true, iconWidth: 32 });
+      check('explicit arrow width sets the overlaid combo clear target', picker.getIcon(0).offsetWidth === 32 && picker.getIcon(1).offsetWidth === 32);
+      picker.getIcon(1).click();
+      picker.fix();
+      check('clearing a native select leaves no selected option', select.selectedIndex === -1 && !picker.getValue() && !picker.getText());
+      picker.destroy();
+      select.remove();
       combo.setValues(['4', '5']);
       check('single selection keeps only first value', combo.getValue() === '4' && combo.getValues().length === 1);
       combo.clear();

@@ -1,8 +1,10 @@
-import { createEditorDefinitions } from './editbox/editbox-definitions.js?v=20260803-text-charcase-v2';
-import { createEditBoxFactory } from './editbox/editbox.js?v=20261214-auto-center-v1';
-import { createButtonFactory } from './button/button.js?v=20260725-remove-mono-variants-v1';
+import { createInteractionControls } from './core/interactions.js?v=20261216-bounds-v1';
+import { createParser } from './parser/parser.js?v=20261216-designer-v1';
+import { createEditorDefinitions } from './editbox/editbox-definitions.js?v=20261216-month-v1';
+import { createEditBoxFactory } from './editbox/editbox.js?v=20261219-memo-scroll-v2';
+import { createButtonFactory } from './button/button.js?v=20261218-button-height-v1';
 import { createAccordionFactory } from './accordion/accordion.js?v=20260728-locale-packs-v1';
-import { createCalendarFactory } from './calendar/calendar.js?v=20260728-locale-packs-v1';
+import { createCalendarFactory } from './calendar/calendar.js?v=20261218-lunar-v1';
 import { createCheckBoxFactory } from './checkbox/checkbox.js?v=20260728-locale-packs-v1';
 import { createCheckGroupFactory } from './checkgroup/checkgroup.js?v=20260728-locale-packs-v1';
 import { createSwitchButtonFactory } from './switchbutton/switchbutton.js?v=20260728-locale-packs-v1';
@@ -22,20 +24,20 @@ import {
 import { Clipboard } from './core/clipboard.js?v=20260724-clipboard-v1';
 import { getConfig, setConfig } from './core/config.js?v=20261202-input-focus-config-v1';
 import { createLocaleManager } from './core/locale.js?v=20260927-priority-audit-fixes-v1';
-import { createFabGridFactory } from './grid/fabgrid.js?v=20261214-auto-center-v1';
+import { createFabGridFactory } from './grid/fabgrid.js?v=20261218-combogrid-scroll-v1';
 import { createExcelNamespace } from './grid/fabgrid-export.js?v=20261214-search-perf-v1';
 import { CellType } from './grid/fabgrid-types.js?v=20261214-grid-panel-v1';
-import { createLayoutFactory } from './layout/layout.js?v=20260728-locale-packs-v1';
-import { createMenuFactory } from './menu/menu.js?v=20260728-locale-packs-v1';
-import { createMenuButtonFactory } from './menubutton/menubutton.js?v=20261214-grid-stability-v1';
-import { createMessagerFactory } from './messager/messager.js?v=20260728-locale-packs-v1';
-import { createPanelFactory } from './panel/panel.js?v=20260728-locale-packs-v1';
-import { createPropertyGridFactory } from './propertygrid/propertygrid.js?v=20260728-locale-packs-v1';
-import { createSplitButtonFactory } from './splitbutton/splitbutton.js?v=20260725-remove-mono-variants-v1';
-import { createTabsFactory } from './tabs/tabs.js?v=20260728-locale-packs-v1';
-import { createTreeFactory } from './tree/tree.js?v=20261202-audit-fixes-v1';
-import { createTooltipFactory } from './tooltip/tooltip.js?v=20260725-remove-mono-variants-v1';
-import { createWindowFactory } from './window/window.js?v=20260728-locale-packs-v1';
+import { createLayoutFactory } from './layout/layout.js?v=20261217-shared-border-v1';
+import { createMenuFactory } from './menu/menu.js?v=20261218-menu-scroll-v1';
+import { createMenuButtonFactory } from './menubutton/menubutton.js?v=20261217-prompt-v1';
+import { createMessagerFactory } from './messager/messager.js?v=20261219-alert-size-v1';
+import { createPanelFactory } from './panel/panel.js?v=20261216-designer-v1';
+import { createPropertyGridFactory } from './propertygrid/propertygrid.js?v=20261216-interactions-v1';
+import { createSplitButtonFactory } from './splitbutton/splitbutton.js?v=20261217-menu-v1';
+import { createTabsFactory } from './tabs/tabs.js?v=20261216-tabs-drop-v1';
+import { createTreeFactory } from './tree/tree.js?v=20261217-css-isolation-v1';
+import { createTooltipFactory } from './tooltip/tooltip.js?v=20261218-combo-scroll-v1';
+import { createWindowFactory } from './window/window.js?v=20261218-window-handles-v1';
 import {
   PivotAggregate,
   PivotEngine,
@@ -169,13 +171,15 @@ var Accordion = localeManager.registerTarget(
     Panel
   )
 );
+var interactions = createInteractionControls(Control);
 var PropertyGrid = localeManager.registerTarget(
   'PropertyGrid',
   createPropertyGridFactory(
     Control,
     registerControl,
     unregisterControl,
-    EditBox
+    EditBox,
+    interactions.Resizable
   )
 );
 var Tree = localeManager.registerTarget(
@@ -189,7 +193,7 @@ var Layout = localeManager.registerTarget(
 );
 var Messager = localeManager.registerTarget(
   'Messager',
-  createMessagerFactory(Window, Button)
+  createMessagerFactory(Window, Button, EditBox)
 );
 var PivotChart = localeManager.registerTarget(
   'PivotChart',
@@ -273,6 +277,9 @@ var fabui = {
   Clipboard: Clipboard,
   CellType: CellType,
   Control: Control,
+  Draggable: interactions.Draggable,
+  Droppable: interactions.Droppable,
+  Resizable: interactions.Resizable,
   chart: chartNamespace,
   collections: collectionsNamespace,
   Diagram: Diagram,
@@ -295,6 +302,8 @@ var fabui = {
   pivot: pivotNamespace,
   FabGridLocales: FabGrid.locales
 };
+
+fabui.Parser = createParser(fabui);
 
 export { fabui };
 export default fabui;

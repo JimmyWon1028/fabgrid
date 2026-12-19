@@ -222,7 +222,7 @@ test('Layout uses the matching EasyUI arrow sprite for every theme', function() 
 
   Object.keys(expectedHashes).forEach(function(theme) {
     var themeCss = theme === 'default' ? iconCss : readFileSync(
-      new URL('../src/theme/' + theme + '/components.css', import.meta.url),
+      new URL('../src/theme/fabgrid.' + theme + '.css', import.meta.url),
       'utf8'
     );
     var png = readFileSync(
@@ -357,4 +357,60 @@ test('Layout demos expose controls for all four collapsible edge regions', funct
     assert.match(devDemoSource, controlPattern);
     assert.match(scriptSource, handlerPattern);
   });
+});
+
+test('Inclusive edge sizes use the actual splitter once, leaving legacy and collapsed edges intact', function() {
+  const edges = {
+    north: { size: 314, split: true, includeSplitSize: true, splitSize: 5 },
+    south: { size: 90, split: true, includeSplitSize: true, splitSize: 8 },
+    west: { size: 400, split: true, includeSplitSize: true, splitSize: 5 },
+    east: { size: 160, split: true, includeSplitSize: true, splitSize: 7 },
+    center: {}
+  };
+  const calculate = () => calculateLayoutRects({ width: 1000, height: 800 }, edges);
+  const rects = calculate();
+  assert.equal(rects.north.height, 309);
+  assert.equal(rects.south.height, 82);
+  assert.equal(rects.west.width, 395);
+  assert.equal(rects.east.width, 153);
+  assert.deepEqual(rects.center, { left: 400, top: 314, width: 440, height: 396 });
+  edges.west.collapsed = true;
+  assert.equal(calculate().center.left, 28);
+  edges.west.collapsed = false;
+  assert.deepEqual(calculate(), rects);
+  edges.west.includeSplitSize = false;
+  assert.equal(calculate().center.left, 405);
+  edges.west.split = false;
+  assert.equal(calculate().center.left, 400);
+});
+
+test('Layout reads expanded settings and clamps each axis without accumulating splitter thickness', () => {
+  const layout = Object.create(coreFabui.Layout.prototype);
+  const calls = [];
+  layout.regions = {};
+  layout._layoutRegions = silent => { if (!silent) calls.push('resize'); };
+  layout._fire = (type, args) => calls.push([type,args.region,args.size]);
+  for (const region of ['west','east','north','south']) {
+    const width = region === 'west' || region === 'east';
+    layout.regions[region] = {
+      collapsed:true,
+      element:{ style:{} },
+      panel:{ panel: () => ({ offsetWidth:0, offsetHeight:0 }) },
+      options:{
+        includeSplitSize:true, splitSize:8, split:true, width:400, height:314,
+        minWidth:100, maxWidth:500, minHeight:60, maxHeight:360
+      }
+    };
+    calls.length = 0;
+    for (let i = 0; i < 100; i++) layout.setRegionSize(region, layout.getRegionSize(region));
+    assert.equal(layout.getRegionSize(region), width ? 400 : 314);
+    assert.deepEqual(calls, []);
+    assert.equal(layout.setRegionSize(region, 900), layout);
+    assert.deepEqual(calls, ['resize', ['RegionResize', region, width ? 500 : 360]]);
+    layout.setRegionSize(region, 0, { silent:true });
+    assert.equal(layout.getRegionSize(region), width ? 100 : 60);
+    assert.equal(calls.length, 2);
+  }
+  assert.equal(layout.getRegionSize('center'), null);
+  assert.equal(layout.getRegionSize('missing'), null);
 });

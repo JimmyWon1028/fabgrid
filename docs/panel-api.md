@@ -37,6 +37,7 @@ var panel = new fabui.Panel('#customerPanel', {
 | `left` / `top` | `null` | 指定位置；設定後 Panel 使用 absolute positioning。 |
 | `cls` | `''` | 加到 Panel 外框的自訂 class。 |
 | `headerCls` / `bodyCls` | `''` | Header／body 的自訂 class；可用空白分隔多個 class。 |
+| `bodyPadding` | `null` | 設定內容區內距。非負數字為 px，字串使用 CSS padding 語法。 |
 | `style` | `null` | 套用到 Panel 外框的 inline style object。 |
 | `fit` | `false` | 填滿父容器。 |
 | `border` | `true` | 是否顯示外框。 |
@@ -113,3 +114,16 @@ Constructor callback 使用 `(panel, eventArgs)`：
 - `onMaximize`、`onRestore`、`onMinimize`
 
 `onBefore*` callback 或 `before*` listener 回傳 `false` 可取消操作。
+
+## 內容區內距
+
+```js
+const panel = new fabui.Panel('#content', {
+  fit: true,
+  border: false,
+  noheader: true,
+  bodyPadding: 0
+});
+```
+
+父容器須有可用寬高。`bodyPadding: 0` 可讓百分比子元素填滿整個無框、無標題的 Panel。`bodyPadding: 8` 表示四邊各 8px，`bodyPadding: '15px 0'` 表示上下各 15px、左右為零。原始 HTML 的行內 padding 依各邊優先，例如 `style="padding-left:9px"` 搭配 `bodyPadding: 0` 仍保留左側 9px。省略設定時沿用既有 CSS，預設四邊各 12px。`dispose()` 或 `destroy()` 還原原始行內樣式。完整巢狀用法見 [Layout](./layout-api.md#保留內容並調整單一區域)。

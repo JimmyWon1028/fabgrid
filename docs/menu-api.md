@@ -2,6 +2,8 @@
 
 `fabui.Menu` 是 FabUI core 內建的 pure JavaScript 選單元件。API 與 Default 視覺參考 [jQuery EasyUI Menu](https://www.jeasyui.com/documentation/menu.php)，但不依賴 jQuery 或 EasyUI runtime。
 
+請先完成 `data-i18n` 的文字翻譯，再建立 Menu。元件會依序讀取文字節點與行內標籤，例如 `未<span>過帳</span>` 和 `<span>新增明細</span>(F3)`。直屬 div 子選單與自訂內容區塊不會併入標籤。
+
 ## 建立 Menu
 
 ### Markup
@@ -104,7 +106,8 @@ Inline Menu 保留在文件流內並固定顯示，不會因外部點擊而關�
 | `zIndex` | `110000` | Popup 層級。 |
 | `left` / `top` | `0` | Popup 頁面座標；通常由 `show({ left, top })` 更新。 |
 | `align` | `'left'` | 子選單優先展開方向：`left` 或 `right`；空間不足時自動翻轉。 |
-| `minWidth` | `120` | 最小寬度。 |
+| `width` | `null` | 未指定時沿用 HTML 寬度。數字為 px，也可指定 CSS 長度、百分比或 `'auto'`。 |
+| `minWidth` | `150` | 自動寬度 Popup 的外框最小寬度，單位 px。指定寬度或使用 inline 時沿用 120px 下限。可用行內 `min-width: ...px` 提供初值。 |
 | `itemHeight` | `32` | Item 高度；FabUI 沿用共用 popup menu 的緊湊 32px 視覺契約。 |
 | `duration` | `100` | `hideOnUnhover` 的延遲毫秒。 |
 | `hideOnUnhover` | `true` | 滑鼠離開 popup 後自動關閉。 |
@@ -114,6 +117,16 @@ Inline Menu 保留在文件流內並固定顯示，不會因外部點擊而關�
 | `locale` | `'en'` | `en`、`zh-TW`、`zh-CN`，用於 ARIA 文字。 |
 | `theme` | `'inherit'` | 相容用 theme metadata；實際配色由外部 Theme CSS 決定。 |
 | `ariaLabel` | `null` | 自訂 menu accessible name；未設定時使用 locale pack。 |
+
+### 選單寬度
+
+原始元素設定 `style="width:120px"` 時，可用以下設定取得 EasyUI 的預設最小寬度，保留原來較寬的選單。
+
+```js
+const menu = new fabui.Menu('#menu', { minWidth: 150 });
+```
+
+JavaScript 的 `width` 優先於 `data-options` 和行內寬度。固定寬度以外框計算，受 `minWidth` 限制。內嵌選單搭配 `fit: true` 仍填滿父容器。若要隨翻譯或動態項目伸縮，可用 `{ width: 'auto', minWidth: 150 }`。未指定寬度的 Popup 和 `width: 'auto'` 都使用最寬可見文字的實際寬度，加上 28px 圖示區及含箭頭、內距與框線的 40px 保留空間。若需舊版下限，請傳入 `minWidth: 120`。MenuButton／SplitButton 代建 Menu 時可傳入 `menuOptions: { minWidth: 120 }`。使用 `setText`、`appendItem`、`removeItem`、`showItem`、`hideItem` 更新時會重新定位已展開的自動寬度選單。
 
 ## Methods
 
@@ -158,10 +171,10 @@ Inline Menu 保留在文件流內並固定顯示，不會因外部點擊而關�
 - `Enter`／`Space`：開啟子選單或執行 leaf item。
 - `Escape`：關閉 popup；inline 模式只收起子選單。
 
-Popup 顯示期間才會綁定必要的 document／window listener。點擊外部、按 `Escape`、捲動或 viewport 改變會關閉 popup；點擊 menu 內部不會誤關閉。開啟另一個 `fabui.Menu` 時，既有非 inline Menu 會先關閉。
+Popup 顯示期間才會綁定必要的 document／window listener。長選單會依視窗可用高度限制列表，主選單與各層子選單可獨立捲動。鍵盤導覽只捲動目前清單。父項目捲出可見區域時收起該分支。點擊外部、按 `Escape`、外部捲動或 viewport 改變會關閉 popup。開啟另一個 `fabui.Menu` 時，既有非 inline Menu 會先關閉。
 
 ## Theme
 
 支援 `default`、`bootstrap`、`cupertino`、`material`、`material-blue`、`material-teal`、`metro`、`metro-blue`、`metro-gray`、`metro-green`、`metro-orange`、`metro-red`、`sunny`、`pepper-grinder`、`dark-hive`、`black`、`mono`。
 
-所有 theme 都保留固定左側 icon 欄、icon 後分隔線、清楚的 hover／active／disabled 狀態、薄邊框與輕陰影。
+滑鼠移入停用項目或分隔線會清除前一項的高亮，鍵盤焦點與已展開的父項目樣式仍保留。Material 系列使用雙層陰影，Material Blue 與 Material Teal 採無框滿寬項目。Bootstrap 預設 12px，可用共用設定 `:root { --themebuilder-font-size: 14px; }` 調整，若只調整 Menu，可用 `:root .fui-menu { font-size: 14px; }`。

@@ -49,9 +49,9 @@
   background: #ffffff;
 }
 
-:root .fg-root *,
-:root .fg-root *::before,
-:root .fg-root *::after {
+:root .fg-root :where([class^="fg-"], [class*=" fg-"]),
+:root .fg-root :where([class^="fg-"], [class*=" fg-"])::before,
+:root .fg-root :where([class^="fg-"], [class*=" fg-"])::after {
   box-sizing: border-box;
 }
 
@@ -194,13 +194,13 @@
     timeline-scope: --fg-horizontal-scroll;
   }
 
-  :root .fg-root.fg-scroll-linked-horizontal .fg-body-scroll {
+  :root .fg-root.fg-scroll-linked-horizontal > :where(.fg-body) > .fg-body-scroll {
     scroll-timeline-name: --fg-horizontal-scroll;
     scroll-timeline-axis: inline;
   }
 
-  :root .fg-root.fg-scroll-linked-horizontal .fg-header-canvas,
-  :root .fg-root.fg-scroll-linked-horizontal .fg-footer-canvas {
+  :root .fg-root.fg-scroll-linked-horizontal > :where(.fg-header) .fg-header-canvas,
+  :root .fg-root.fg-scroll-linked-horizontal > :where(.fg-footer) .fg-footer-canvas {
     animation-name: fg-scroll-linked-horizontal;
     animation-duration: 1ms;
     animation-timing-function: linear;
@@ -246,7 +246,7 @@
   width: 100%;
 }
 
-:root .fg-root.fg-column-dragging .fg-header-cell {
+:root .fg-root.fg-column-dragging > :where(.fg-header) .fg-header-cell {
   cursor: grabbing;
 }
 
@@ -463,16 +463,15 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background-color: #e6f5ff;
+  background-color: transparent;
   background-position: center center;
   background-repeat: no-repeat;
   box-sizing: border-box;
-  opacity: 0.58;
+  opacity: 0.6;
   color: #1f2937;
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  transition: opacity 120ms ease, background-color 120ms ease;
 }
 
 /*2026.12.03 by codex, Let clear icon classes control sizing while preserving other search icons. */
@@ -480,24 +479,16 @@
   background-size: 16px 16px;
 }
 
-:root .fg-header-search-icon:hover {
-  background-color: #d7efff;
-  opacity: 0.85;
+/*2026.12.16 by codex, Keep custom and clear icons transparent while sharing picker button fills with EditBox. */
+:root .fg-header-search-icon:hover,
+:root .fg-header-search-icon:focus-visible {
+  opacity: 1;
 }
 
-/*2026.11.27 by codex, Match the combo clear trigger opacity and transparent background. */
 :root .fg-header-search-clear {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: transparent;
-  opacity: 0.6;
-}
-
-:root .fg-header-search-clear:hover,
-:root .fg-header-search-clear:active {
-  background-color: transparent;
-  opacity: 1;
 }
 
 /*2026.10.22 by codex, hidden clear buttons must not reserve space or receive pointer events.*/
@@ -885,13 +876,13 @@
   -webkit-overflow-scrolling: touch;
 }
 
-:root .fg-root.fg-navigation-stopped .fg-body-scroll,
-:root .fg-root.fg-navigation-stopped .fg-frozen-pane,
-:root .fg-root.fg-navigation-stopped .fg-frozen-pane-right,
-:root .fg-root.fg-navigation-stopped .fg-row-header-pane,
-:root .fg-root.fg-navigation-stopped .fg-selection-pane,
-:root .fg-root.fg-navigation-stopped .fg-scrollbar-v,
-:root .fg-root.fg-navigation-stopped .fg-scrollbar-h {
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-body-scroll,
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-frozen-pane,
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-frozen-pane-right,
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-row-header-pane,
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-selection-pane,
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-scrollbar-v,
+:root .fg-root.fg-navigation-stopped > :where(.fg-body) > .fg-scrollbar-h {
   pointer-events: none;
 }
 
@@ -950,7 +941,7 @@
 }
 
 :root .fg-scrollbar-v:hover .fg-scrollbar-v-thumb,
-:root .fg-root.fg-scrollbar-v-dragging .fg-scrollbar-v-thumb {
+:root .fg-root.fg-scrollbar-v-dragging > :where(.fg-body) > :where(.fg-scrollbar-v) .fg-scrollbar-v-thumb {
   background: var(--fg-scrollbar-thumb-hover);
 }
 
@@ -986,7 +977,7 @@
 }
 
 :root .fg-scrollbar-h:hover .fg-scrollbar-h-thumb,
-:root .fg-root.fg-scrollbar-h-dragging .fg-scrollbar-h-thumb {
+:root .fg-root.fg-scrollbar-h-dragging > :where(.fg-body) > :where(.fg-scrollbar-h) .fg-scrollbar-h-thumb {
   background: var(--fg-scrollbar-thumb-hover);
 }
 
@@ -1138,8 +1129,7 @@
   opacity: 0.58;
 }
 
-:root .fg-row-drag-document,
-:root .fg-row-drag-document * {
+:root .fg-root.fg-row-dragging > :where(.fg-body) :where(.fg-cell, .fg-row-header, .fg-selection-cell) {
   cursor: grabbing !important;
 }
 
@@ -1664,20 +1654,19 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background-color: #e6f5ff;
+  background-color: transparent;
   background-position: center center;
   background-repeat: no-repeat;
   box-sizing: border-box;
-  opacity: 0.58;
+  opacity: 0.6;
   color: #1f2937;
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  transition: opacity 120ms ease, background-color 120ms ease;
 }
 
-/*2026.12.04 by codex, Let the ComboBox clear icon control its size without changing other triggers. */
-:root .fg-editor-trigger:where(:not(.fg-editor-trigger-combo-clear)) {
+/*2026.12.15 by codex, Keep the shared clear SVG at its native size. */
+:root .fg-editor-trigger:where(:not(.icon-clear-combo)) {
   background-size: 16px 16px;
 }
 
@@ -1686,42 +1675,21 @@
   content: "";
 }
 
-:root .fg-editor-trigger:hover {
-  background-color: #d2ecff;
-  opacity: 1;
-}
-
+:root .fg-editor-trigger:hover,
+:root .fg-editor-trigger:focus-visible,
 :root .fg-editor-trigger:active {
-  background-color: #bfe2fb;
   opacity: 1;
 }
 
-/*2026.11.27 by codex, Match the flat master-form clear icon without adding a trigger background. */
-:root .fg-editor-trigger-combo-clear {
-  background-color: transparent;
-  opacity: 0.6;
+/*2026.12.15 by codex, Overlay the text edge when custom icons already reserve space. */
+:root .fg-editor-trigger-custom + .fg-editor-trigger-text-clear {
+  position: absolute;
+  right: 100%;
+  width: 10px;
 }
 
-:root .fg-editor-trigger-combo-clear:hover,
-:root .fg-editor-trigger-combo-clear:active {
-  background-color: transparent;
-}
-
-:root .fg-editor-trigger-combobox,
-:root .fg-editor-trigger-color {
-  background-image: none;
-}
-
-:root .fg-editor-trigger-combobox::before,
-:root .fg-editor-trigger-color::before {
-  display: block;
-  width: 0;
-  height: 0;
-  margin: 0 auto;
-  border-top: 5px solid #4b5563;
-  border-right: 4px solid transparent;
-  border-left: 4px solid transparent;
-  content: "";
+:root .fg-editor-trigger-text-clear[hidden] {
+  display: none;
 }
 
 :root .fg-filter-menu {
@@ -1810,8 +1778,8 @@
   cursor: pointer;
 }
 
-:root .fg-excel-filter-select-all input,
-:root .fg-excel-filter-value-item input {
+:root .fg-excel-filter-select-all > .fg-excel-filter-select-all-check,
+:root .fg-excel-filter-value-item > .fg-excel-filter-value-check {
   width: 14px;
   height: 14px;
   margin: 0;
@@ -1835,7 +1803,7 @@
   background: #eef6ff;
 }
 
-:root .fg-excel-filter-value-item span {
+:root .fg-excel-filter-value-item > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

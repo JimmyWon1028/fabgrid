@@ -26,14 +26,18 @@ var layout = new fabui.Layout('#layout', {
 
 `center` 是必要區域；其餘四個 edge regions 為選用。每一區都可透過 `layout.panel(region)` 取得 `fabui.Panel` instance。
 
+中央區在一般顯示及區域收合動畫期間不建立獨立的 stacking context，讓具足夠 `z-index` 的 `position: fixed` 全螢幕內容能覆蓋四邊區域。拖曳分隔線期間暫時隔離中央區，結束後解除。其他祖先若另建 stacking context，仍受該祖先的堆疊順序限制。
+
 ## Layout options
 
 | Option | 預設 | 說明 |
 | --- | --- | --- |
 | `width` / `height` | `null` | Layout CSS 尺寸。 |
 | `fit` | `false` | 填滿父容器；host 是 `body` 時自動填滿。 |
+| `bodyPadding` | `null` | 所有區域共用的 Panel 內容內距。數字為 px，亦接受 CSS padding 字串。 |
 | `cls` | `''` | 加到 Layout host 的自訂 class。 |
 | `splitSize` | `5` | Splitter 厚度。 |
+| `includeSplitSize` | `false` | 設為 `true` 時，west／east 的 width 和 north／south 的 height 包含分隔線。可在 regions 個別覆寫。例 `width: 400, split: true, splitSize: 5` 對應 395px 面板與 5px 分隔線。收合、隱藏或關閉分隔線時不扣除。 |
 | `collapseDelay` | `100` | Float region 離開後自動收起的延遲毫秒數。 |
 | `animate` | `true` | 收起／展開 edge region 時是否顯示過渡動畫。 |
 | `animationDuration` | `180` | 收起／展開動畫時間，單位為毫秒。 |
@@ -42,6 +46,8 @@ var layout = new fabui.Layout('#layout', {
 | `locale` | `'en'` | `en`、`zh-TW`、`zh-CN`。 |
 | `messages` | `null` | 覆寫目前 locale 的文字。 |
 
+啟用 `includeSplitSize` 的區域會在初始化後交由 Layout 控制大小。原始元素的行內寬高用作對應方向的初始值，`regions` 設定優先。五區的 Panel body 隨外框伸縮，內層百分比尺寸以扣除標題、頁尾、邊框和 padding 後的內容區為準。`dispose()` 會還原原始行內樣式。
+
 ## Region options
 
 Region options 會傳給共用的 `fabui.Panel`，並增加以下 Layout 設定：
@@ -49,6 +55,7 @@ Region options 會傳給共用的 `fabui.Panel`，並增加以下 Layout 設定�
 | Option | 預設 | 說明 |
 | --- | --- | --- |
 | `region` | — | `north`、`south`、`east`、`west`、`center`。 |
+| `bodyPadding` | 繼承 Layout | 覆寫此區域的內距。HTML 行內指定的各邊仍優先。 |
 | `width` / `height` | — | east／west 使用 width；north／south 使用 height。 |
 | `split` | `false` | 顯示可拖曳與鍵盤操作的 Splitter。 |
 | `collapsible` | `true` | Edge region 是否可收合。 |
@@ -69,6 +76,8 @@ Region options 會傳給共用的 `fabui.Panel`，並增加以下 Layout 設定�
 | Method | 說明 |
 | --- | --- |
 | `resize({ width?, height? })` | 更新 Layout 尺寸與五區幾何。 |
+| `getRegionSize(region)` | 讀回四邊展開時的設定尺寸。center 或不存在的區域回傳 `null`。 |
+| `setRegionSize(region, size, { silent }?)` | 指定有限數字，單位 px。回傳 Layout。無效、非邊區或限制後未改變時不動作。 |
 | `panel(region)` | 取得指定 `fabui.Panel`，不存在時回傳 `null`。 |
 | `collapse(region)` / `expand(region)` | 收合或 dock 展開 edge region。 |
 | `hide(region)` / `show(region)` | 完全隱藏或顯示 edge region，不改變原本的 collapsed 狀態。 |
@@ -99,3 +108,40 @@ Constructor callbacks 使用 `(layout, eventArgs)`：
 - `onDestroy`
 
 對應的 native event names 為 `collapse`、`expand`、`hide`、`show`、`add`、`remove`、`resize`、`regionresize`、`destroy`。
+
+## 保留內容並調整單一區域
+
+```html
+<div style="width:1168px;height:566px">
+  <div id="container"><div id="workspace"></div></div>
+</div>
+<script>
+  const outer = new fabui.Panel('#container', {
+    fit: true, noheader: true, border: false, bodyPadding: 0
+  });
+  const layout = new fabui.Layout('#workspace', {
+    fit: true, includeSplitSize: true, splitSize: 5, bodyPadding: 0,
+    regions: {
+      west: { width: 400, minWidth: 180, maxWidth: 500, split: true, noheader: true, border: false },
+      north: { height: 314, minHeight: 80, maxHeight: 380, split: true, noheader: true, border: false },
+      center: { bodyPadding: '15px 0', noheader: true, border: false }
+    },
+    onRegionResize(sender, e) {
+      console.log(e.region, e.size, e.width, e.height);
+    }
+  });
+  const west = layout.getRegionSize('west');
+  layout.setRegionSize('west', 450).setRegionSize('north', 350);
+  layout.setRegionSize('west', west, { silent: true });
+  layout.setRegionSize('north', 314, { silent: true });
+</script>
+```
+
+west／east 使用寬度和 minWidth、maxWidth。north／south 使用高度和 minHeight、maxHeight。程式、拖曳、鍵盤共用同一組限制。讀取值是展開時的設定，收合或隱藏時仍可讀寫，展開或顯示時套用。容器空間不足時，畫面實際尺寸可能小於設定。
+
+| 設定 400，splitSize 為 5，空間足夠 | Panel 外框 | 區域含分隔線 | getRegionSize |
+| --- | ---: | ---: | ---: |
+| `includeSplitSize:true` | 395 | 400 | 400 |
+| `includeSplitSize:false` | 400 | 405 | 400 |
+
+只在展開且有分隔線時依實際厚度計算。程式變更尺寸會先重排，再發出 `onResize` 和 `onRegionResize(layout, e)`。`e.layout` 是 Layout，`e.region` 是區名，`e.size` 可直接存回設定，`e.width`、`e.height` 為當時 Panel 外框的實測值。`silent:true` 略過此 Layout 本次兩個通知，巢狀控制項仍正常調整。相同尺寸不重排或通知。銷毀時依序執行 `layout.dispose()`、`outer.dispose()`。

@@ -420,7 +420,7 @@ test('The Grid demos expose the same range selection and edit mode switches', fu
     /grid-data\.js\?v=20260721-initial-filter-rules-v1/,
     /grid-locales\.js\?v=20260728-edit-mode-toggle-v2/,
     /grid2-components\.js\?v=20260728-edit-mode-toggle-v2/,
-    /grid\.js\?v=20261214-demo-min-v1/
+    /grid\.js\?v=20261217-css-isolation-v1/
   ].forEach(function(pattern) {
     assert.match(devGridHtml, pattern);
     assert.match(buildGridHtml, pattern);
@@ -814,7 +814,12 @@ test('Both EditBox Demos expose custom button examples', function() {
     assert.match(html, /id="edit-left-button"/);
     assert.match(html, /id="edit-spinner-true"/);
     assert.match(html, /id="edit-time-seconds"/);
-    assert.match(html, /editbox-demo\.js\?v=20260729-color-palette-layout-v2/);
+    assert.match(html, /id="edit-datetime"/);
+    assert.match(html, /id="edit-mask"/);
+    assert.match(html, /id="edit-case"/);
+    assert.match(html, /id="edit-focus-origin"/);
+    assert.match(html, /id="edit-focus-combo"/);
+    assert.match(html, /editbox-demo\.js\?v=20261218-focusable-v1/);
   });
   assert.match(
     script,

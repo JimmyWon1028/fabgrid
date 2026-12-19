@@ -53,3 +53,59 @@
 :root .fui-calendar-embedded-panel .fui-datebox-buttons {
   display: none;
 }
+
+/*2026.12.17 by codex, Let annotated weeks grow without clipping or shifting adjacent day numbers. */
+:root .fui-calendar-embedded-panel > .fui-calendar-has-holidays > .fui-calendar-body {
+  overflow: auto;
+}
+
+:root .fui-calendar-has-holidays > .fui-calendar-body > table > tbody > tr {
+  height: calc(100% / 6);
+}
+
+:root .fui-calendar-has-holidays > .fui-calendar-body > table > tbody > tr > td {
+  vertical-align: top;
+}
+
+:root .fui-calendar-embedded-panel > .fui-calendar-has-holidays .fui-calendar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:root .fui-calendar-has-holidays .fui-calendar-day > :is(.fui-calendar-solar, .fui-calendar-lunar, .fui-calendar-remark) {
+  text-align: center;
+  line-height: 20px;
+}
+
+:root .fui-calendar-has-holidays .fui-calendar-day > .fui-calendar-solar {
+  line-height: 16px;
+}
+
+:root .fui-calendar-has-holidays .fui-calendar-day > .fui-calendar-lunar {
+  min-height: 0;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: normal;
+}
+
+:root .fui-calendar-has-holidays .fui-calendar-day:not(.fui-calendar-selected, .fui-calendar-today, :hover) {
+  color: var(--fui-panel-text, #000);
+}
+
+:root .fui-calendar-has-holidays .fui-calendar-day:hover:not(.fui-calendar-selected) {
+  color: var(--fui-control-hover-text, #000);
+}
+
+:root .fui-calendar-has-holidays .fui-calendar-day.fui-calendar-selected {
+  color: var(--fui-control-selected-text, #000);
+}
+
+:root .fui-calendar-embedded-panel > .fui-calendar-has-holidays .fui-calendar-day.fui-calendar-holiday {
+  color: orangered;
+}

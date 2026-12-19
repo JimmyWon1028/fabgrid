@@ -1,5 +1,7 @@
 :root .fui-radiogroup,
-:root .fui-radiogroup * {
+:root .fui-radiogroup :where(
+  .fui-radiogroup-item
+) {
   box-sizing: border-box;
 }
 

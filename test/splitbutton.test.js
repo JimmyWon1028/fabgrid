@@ -65,3 +65,56 @@ test('SplitButton shows its arrow divider only while the button is hovered', fun
   assert.match(css, /\.fui-split-button \.fui-split-button-arrow\s*\{[\s\S]*?border-left:\s*1px solid transparent;/);
   assert.match(css, /\.fui-split-button:not\(\.fui-button-disabled\):hover \.fui-split-button-arrow\s*\{[\s\S]*?border-left-color:\s*rgba\(0,\s*0,\s*0,\s*0\.12\);/);
 });
+
+test('SplitButton can route arrow clicks through the main action once, including after hover', function() {
+  const split = Object.create(fabui.SplitButton.prototype);
+  const calls = [];
+  const arrow = { contains: target => target === child };
+  const child = {};
+  const menu = { hostElement: { hidden: true } };
+  const menuButton = {
+    on() {},
+    show() { menu.hostElement.hidden = false; calls.push('show'); },
+    hide() { menu.hostElement.hidden = true; calls.push('hide'); }
+  };
+  Object.assign(split, {
+    _options: { ...fabui.SplitButton.defaults },
+    _listeners: {}, menu, menuButton, arrowElement: arrow,
+    hostElement: {}, addEventListener() {},
+    button: { options: { selected: true }, on() {} }
+  });
+  split._bind();
+  const event = { target: child };
+  split.on('arrowclick', args => {
+    assert.equal(args.originalEvent, event);
+    calls.push('arrow');
+  });
+  split.on('click', args => {
+    assert.equal(args.selected, true);
+    calls.push('click');
+  });
+  split.on('menuclick', () => calls.push('item'));
+  const click = () => split._onButtonClick({ originalEvent: event });
+  assert.equal(split.options().arrowClickAction, 'menu');
+  click();
+  click();
+  assert.deepEqual(calls.splice(0), ['arrow', 'show', 'arrow', 'hide']);
+  split._options.arrowClickAction = 'main';
+  split._scheduleShow(event);
+  click();
+  assert.equal(split._showTimer, null);
+  assert.deepEqual(calls.splice(0), ['arrow', 'click']);
+  menu.hostElement.hidden = false;
+  click();
+  assert.deepEqual(calls.splice(0), ['arrow', 'hide', 'click']);
+  split._onMenuClick({ item: {} });
+  assert.deepEqual(calls.splice(0), ['item']);
+  split._options.onArrowClick = () => false;
+  click();
+  assert.deepEqual(calls.splice(0), ['arrow']);
+  split._onButtonClick({ originalEvent: { target: split.hostElement } });
+  assert.deepEqual(calls.splice(0), ['click']);
+  split._options.disabled = true;
+  click();
+  assert.deepEqual(calls, []);
+});

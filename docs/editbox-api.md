@@ -1,6 +1,6 @@
 # fabui.EditBox API
 
-`fabui.EditBox` 是 FabUI core 內建的 pure JavaScript 編輯控件，以單一 class 取代原本分散的 TextBox、NumberBox、TimeBox、DateBox、ComboBox 公開入口。`text`、`number`、`time`、`date`、`combo`、`color` 六種模式共用 TextBox 視覺基準與同一組 FabGrid editor definitions。
+`fabui.EditBox` 是 FabUI core 內建的 pure JavaScript 編輯控件，以單一 class 取代原本分散的 TextBox、NumberBox、TimeBox、DateBox、ComboBox 公開入口。各模式共用 TextBox 視覺基準，日期時間模式由完整版 EditBox 提供。
 
 EditBox 隨 `dist/fabui.*` 主 bundle 發佈，不需要也不再產生獨立的 `dist/editbox.*` 檔案。
 
@@ -44,6 +44,7 @@ var editBox = new fabui.EditBox('#name', {
 - `text`：文字或多行文字。
 - `number`：數字、最小值／最大值、精度、前後綴、千分位與可選的左右 Spinner。
 - `time`：`99:99` 或 `99:99:99` 時間遮罩、標準 24 小時驗證與依游標段落調整的 Spinner。
+- `datetime` 支援日期和 24 小時制時間，詳見下方 DateTimeBox 範例。
 - `date`：日期；`mask: '9999/99'` 或 `'9999-99'` 時自動使用年月選擇模式。
 - `combo`：本機或遠端選項、單選或多選。
 - `color`：文字輸入支援 hex 與標準 CSS 顏色名稱；右側色塊按鈕開啟常用色盤，CSS 色名會保留原始文字。
@@ -58,6 +59,7 @@ var editBox = new fabui.EditBox('#name', {
 - `numberbox`、`numeric` → `number`
 - `timebox` → `time`
 - `datebox`、`calendar` → `date`
+- `datetimebox` → `datetime`
 - `combobox`、`select`、`dropdown` → `combo`
 - `colour`、`colorbox`、`colourbox` → `color`
 
@@ -90,8 +92,8 @@ Color popup 與 FabGrid editor 共用同一個內部 ColorPopup，預設是 63 �
 
 | Option | 預設值 | 說明 |
 | --- | ---: | --- |
-| `editor` | 自動判斷 | `text`、`number`、`time`、`date`、`combo`、`color` 或相容別名。 |
-| `width` | `200` | 控件寬度；接受 number 或 CSS 尺寸字串。 |
+| `editor` | 自動判斷 | `text`、`number`、`time`、`date`、`datetime`、`combo`、`combogrid`、`color` 或相容別名。 |
+| `width` | `200` | 接受數字或 CSS 尺寸字串。百分比依父容器的可用寬度計算，圖示與下拉按鈕包含在總寬內。 |
 | `height` | `30` | 控件高度；接受 number 或 CSS 尺寸字串。 |
 | `value` | 原 element 值 | 初始值。 |
 | `autoUnmask` | `false` | 所有 editor 類型預設保留遮罩字面值；明確設為 `true` 時移除遮罩。 |
@@ -103,19 +105,73 @@ Color popup 與 FabGrid editor 共用同一個內部 ColorPopup，預設是 63 �
 | `labelPosition` | `before` | `before`、`after`、`top`。 |
 | `labelAlign` | `left` | `left`、`center`、`right`。 |
 | `multiline` | `false` | 使用多行輸入。 |
+| `focusable` | `true` | 所有 editor 共用。設為 `false` 時，滑鼠操作保留原焦點，Tab 與 Shift+Tab 跳過欄位、附加按鈕與面板。呼叫 `focus()` 仍回傳 EditBox，但不移動焦點。 |
 | `editable` | `true` | 是否允許鍵盤輸入；設為 `false` 仍可由 API 或下拉 panel 選值。 |
 | `disabled` | `false` | 停用控件。 |
-| `readonly` | `false` | 唯讀狀態。 |
+| `readonly` | `false` | 唯讀底色預設為 `#E2E2E2`，聚焦時維持原色，仍可選取及複製文字。 |
 | `required` | `false` | 同步原始 element 的 required 狀態。 |
-| `icons` | `[]` | Icon descriptor 陣列。 |
-| `iconWidth` | `18` | 一般 icon 寬度；number／time Spinner、date、combo、color 預設使用 `28`。 |
+| `icons` | `[]` | Icon descriptor 陣列。單行 TextBox 右側功能圖示全部為 `icon-editor-f` 或設定 `overlay: true` 時，文字區延伸到圖示下方。混合一般功能圖示時仍為整組保留空間。 |
+| `iconWidth` | `26` | 一般圖示置中，個別圖示的 `width` 優先。ComboBox、ComboGrid、DateBox 與 DateTimeBox 的觸發鈕預設寬 26px。數字與時間 Spinner 及 ColorBox 觸發鈕維持 28px。 |
 | `buttonText` / `buttonIcon` | `''` | 輸入框旁的按鈕文字與 icon class。 |
 | `buttonAlign` | `right` | 按鈕位置：`left` 或 `right`。 |
-| `clearButton` | `false` | 顯示清除按鈕。 |
+| `clearButton` | `false`，ComboGrid 為 `true` | 在右側圖示群最左端顯示 8×8px 清除圖示。ComboBox 清除鈕與箭頭同寬並置中，其他類型寬 18px。以絕對定位疊在輸入區末端，顯示與隱藏不改變文字區寬度。單行按鈕與輸入區等高。多行文字欄位的清除鈕與右側編輯圖示高 22px，中心距上框與標準單行欄位一致。文字超高時，浮動圖示向左讓出最右側捲軸的操作空間。一般文字清除圖案靠右，旁邊有其他圖示時留 1px，單獨顯示時留 4px。空值、唯讀、停用時隱藏，恢復可操作且有值時顯示，其他圖示的位置和索引不變。ComboBox 沿用 `clear()` 清空選值及原始欄位。預設會在清除後聚焦本欄。設定 `clearButton: { keepFocus: false }` 或 `focusable: false` 時，滑鼠清除保留原焦點。 |
+| `clearButtonVisible` | `true` | 控制已建立的清除鈕是否允許顯示。設為 `false` 時，即使有值也隱藏。 |
 | `onChange` | `null` | 值改變 callback。 |
 | `onResize` | `null` | 尺寸改變 callback。 |
 | `onClickIcon` | `null` | 點擊 icon callback。 |
 | `onClickButton` | `null` | 點擊按鈕 callback。 |
+
+右側圖示與 FabGrid 儲存格 editor、搜尋列使用相同方式疊在輸入底色上。一般透明度為 0.6，可操作的圖示在滑鼠移入時為 1，移開後即使面板仍開啟也會恢復。日期與清單按鈕保留主題底色，清除與一般自訂圖示的背景透明。
+
+自訂功能圖示可逐一設定 `allowWhenReadonly: true`。預設唯讀時所有圖示不可用。停用時即使有此設定也不可操作。`editable: false` 只限制直接輸入，仍能下拉選值和清除。
+
+```js
+const reference = new fabui.EditBox('#reference', {
+  editor: 'text',
+  clearButton: true,
+  icons: [{
+    iconCls: 'icon-refwin',
+    allowWhenReadonly: true,
+    keepFocus: false,
+    onClick: showDetails
+  }]
+});
+reference.readonly(true);
+```
+
+### 動態切換遮罩與英文大小寫
+
+```js
+const input = document.querySelector('#code');
+new fabui.EditBox(input, { editor: 'text', clearButton: true });
+const box = fabui.EditBox.getControl(input);
+box.setMask('9999/99/99', true).setValue('20261216');
+console.log(box.getText(), box.getValue());
+box.setMask('9999-99-99', false);
+console.log(box.getValue());
+
+const name = new fabui.EditBox('#name', { editor: 'text' });
+name.setCharCase('upper').setText('abc123中文-xyz');
+console.log(name.getValue());
+name.setCharCase('lower');
+name.setCharCase('').setValue('AbCd');
+```
+
+兩個方法均回傳原 instance，更新 `options()` 並保留焦點與選取範圍。單純調整設定不觸發 `change` 或 `onChange`。不適用的 editor 保持原狀。
+
+日期、年月、日期時間及數字欄用鍵盤清空時，`options().value` 會在失焦前同步為空字串。提交時的 `onChange` 仍以最後提交值為舊值。清單、下拉表格及色彩欄位設定或清除後也會同步 `options().value`。多選清單使用與 `getValues()` 相同的鍵值陣列，清空時為 `[]`。
+
+| editor | `setMask(mask, autoUnmask?)` | `getValue()` |
+| --- | --- | --- |
+| `text` | 也能初始化時給 `mask`。`9` 為數字、`A` 為 ASCII 字母、`*` 為英數，其他為字面值。日期與時間格式不會新增選擇面板。 | `true` 移除字面值，`false` 保留。複製選取範圍也遵循此設定。 |
+| `date` | `9999/99/99`、`9999/99` 或對應連字號格式。年月會切換月份面板，切回日期時恢復原 `calendarMode`。 | 日期預設為 `yyyy-MM-dd`，`autoUnmask: true` 時為 `yyyyMMdd`。年月固定為 `yyyyMM`。 |
+| `time` | `99:99` 或 `99:99:99`。完整時分轉為含秒時補零。 | `autoUnmask` 控制值與複製內容是否移除冒號。 |
+
+省略第二個參數會保留原設定。`setMask(null)` 讓文字欄保留目前資料值並移除遮罩，日期與時間則分別恢復 `9999/99/99`、`99:99`。文字欄的部分輸入會保留，未填完整、無效日期或時間無法通過表單驗證。空值依 `required` 判定。
+
+若遮罩無法容納目前內容，例如已有完整日期要改為年月，或 TimeBox 有非零秒數要改為時分，會拋出 `RangeError`，原值與設定均不變。DateBox 在有值時不可直接切換年月與日的精度。呼叫端可提示使用者先修正資料，再切換。中文組字完成後再切換文字遮罩。
+
+`setCharCase('upper' | 'lower' | '')` 支援 `text`、`combo` 和 `color`。只轉換 ASCII 英文字母，組字完成後才處理輸入。清除設定只停止後續轉換。ComboBox 已選資料保留 `valueField`、原始列與選取關係，轉換顯示文字。可自由輸入的本機單選欄位也會轉換未對應選項的文字值。
 
 ### Number options
 
@@ -178,9 +234,11 @@ var startTime = new fabui.EditBox('#start-time', {
 
 | Option | 預設值 | 說明 |
 | --- | ---: | --- |
+| `spinner` | `false` | `true` 或 `'right'` 在右側顯示上下箭頭，`'left'` 放在左側。啟用時取代日曆圖示，預設寬 28px，可透過 `iconWidth` 指定。 |
+| `selectOnEnter` | `true` | 日期面板展開時，Enter 預設選取游標日期。設為 `false` 時只收合，保留輸入文字及值，空白仍為空白，方向鍵移動也不會套用日期。 |
 | `mask` | `9999/99/99` | 日期遮罩；`9999/99`、`9999-99` 自動切換為年份／月份選擇 popup。 |
-| `autoUnmask` | `false` | 複製時預設保留遮罩字面值；設為 `true` 時移除遮罩。 |
-| `maskValueIncludesLiterals` | `null` | 明確控制資料值是否保留 `/`、`-` 等遮罩字元。 |
+| `autoUnmask` | `false` | 預設儲存 `yyyy-MM-dd` 且複製時保留遮罩。明確設為 `true` 時，完整日期的資料值及整欄複製結果皆為 `yyyyMMdd`。 |
+| `maskValueIncludesLiterals` | `null` | 未指定 `autoUnmask` 時，`false` 僅移除複製內容的字面值，日期仍儲存 `yyyy-MM-dd`。相容名稱為 `maskIncludesLiterals`、`maskLiteralsInValue`。 |
 | `locale` | `en` | `en`、`zh-TW`、`zh-CN`。 |
 | `firstDay` | `0` | 每週第一天，`0` 代表星期日。 |
 | `showWeek` | `false` | 顯示週次。 |
@@ -206,7 +264,70 @@ var dateBox = new fabui.EditBox('#date', {
 });
 ```
 
+#### Enter 與表單跳欄
+
+```js
+const day = new fabui.EditBox(input, { editor: 'datebox', selectOnEnter: false });
+```
+
+`editor: 'date'` 與 `'datebox'` 都支援此設定。設為 `false` 且面板展開時，Enter 會呼叫 `hidePanel()`，觸發一次 `onHidePanel` 與 `hidePanel`，不觸發 `onSelect`、`select`、`onChange` 或 `change`。元件阻止表單預設送出，仍讓 `keydown` 冒泡給表單處理跳欄。面板已收合時，Enter 仍執行 `fix()`。滑鼠選日、Esc 及離焦驗證維持原行為。
+
+#### 完整日期的顯示與儲存
+
+```js
+const day = new fabui.EditBox(input, { editor: 'date', autoUnmask: true });
+day.setValue('2026-12-17', true);
+console.log(day.getText(), day.getValue(), input.value); // 2026/12/17 20261217 20261217
+day.setMask('9999/99/99', false);
+console.log(day.getText(), day.getValue(), input.value); // 2026/12/17 2026-12-17 2026-12-17
+```
+
+日期可傳入八碼字串、連字號或斜線格式，以及本地 `Date` 物件。顯示由 `mask` 或 `formatter` 決定。完整日期的 `getValue()`、`options().value`、原始輸入欄位及表單序列化一致，唯讀欄位也會送出。清除後資料值為空字串。停用欄位依 HTML 表單規則略過。
+
+`onChange(newValue, oldValue)` 使用目前的資料格式。`Form.load()`、`setValue(value, true)` 及 `setMask()` 均靜默更新。即使遮罩未變，`setMask(mask, true)` 也會更新資料格式。省略第二參數會沿用目前設定。
+
+#### 年月微調器
+
+```js
+const month = new fabui.EditBox(input, {
+  editor: 'date',
+  mask: '9999/99',
+  autoUnmask: true,
+  spinner: true,
+  clearButton: true,
+  required: true,
+  onChange(value, previous) {
+    console.log(previous, value);
+  }
+});
+
+month.setValue('202612', true);
+console.log(month.getText(), month.getValue());
+month.setValue('2027/01');
+```
+
+- `getText()` 顯示 `2026/12`，`getValue()` 回傳 `202612`。`autoUnmask` 只控制複製字面值，`setValue(value, true)` 靜默寫入。
+- 點選年或月後，按上下鍵或點擊箭頭調整該段。年份調整保留月份，十二月再加一進入下一年一月。空白時第一次操作填入本機當月。按住 400 毫秒後每 100 毫秒微調一次，放開時不再多加一次。
+- 左右鍵沿用瀏覽器游標移動。Enter 或離開欄位提交輸入，Tab 與 Shift+Tab 保留原有焦點順序。箭頭本身不加入 Tab 順序。F4、Alt+下鍵及 `showPanel()` 仍可開啟選擇面板。
+- 月份須為 01 至 12。部分或無效輸入保留在欄位中，`Form.validate()` 回傳 `false`。選填欄位可留白。唯讀、停用時禁止微調。`clearButton: { keepFocus: false }` 可讓滑鼠清除保留原焦點。
+- `spinner: false` 保留原日曆。日期遮罩 `9999/99/99` 也可按年、月、日微調，跨月遇到不存在的日期會取月底。動態 `setMask()` 沿用前述資料相容規則。`editor: 'datetime'` 仍使用原本的日曆及時間面板。
+
 `setTheme(theme)` 保留相容狀態，但不會載入或切換 Theme CSS。完整規則請見 [Theme API](./theme-api.md)。
+
+### 使用滑鼠選值時保留原欄位焦點
+
+```js
+new fabui.EditBox('#cmbSystype', {
+  editor: 'combo',
+  editable: false,
+  focusable: false,
+  selectOnNavigation: true
+});
+```
+
+`focusable` 在建立時設定。上例點擊文字或箭頭可開關清單，滑鼠選取會照常更新原欄位、觸發選取與變更事件。焦點與文字選取範圍留在原本的欄位，清單不接管該欄位的鍵盤輸入，也不顯示 EditBox 聚焦底色與外框。
+
+`editable` 控制文字是否可編輯，`readonly`、`disabled` 仍依各自規則限制操作。圖示的 `keepFocus` 保留原有用途，但在 `focusable: false` 時不會將焦點帶回 EditBox。需要鍵盤操作的欄位請保留預設值 `true`。
 
 可在應用程式或 Theme CSS 設定 `--fui-control-focus-bg` 調整輸入框取得焦點時的背景色；預設為 `transparent`，不改變既有外觀。
 
@@ -220,7 +341,46 @@ fabui.setConfig({
 });
 ```
 
+EditBox 各類型（含 ComboBox、ComboGrid、日期及年月）與 FabGrid 儲存格編輯器、搜尋列的焦點底色均延伸至右側圖示下方。
+
 `input.focusBackgroundColor` 預設為空字串，傳入空字串或 `null` 可清除設定；離焦後恢復原有背景色。`--fui-control-focus-bg` 仍優先於此全域設定。FabGrid cell editor 與搜尋列 input 也套用同一設定，未設定時保留原有背景色。
+
+### DateTimeBox
+
+完整版 EditBox 在同一面板內提供日曆與時間微調器。預設 `showSeconds: true` 使用 `yyyy/MM/dd HH:mm:ss`，設為 `false` 時使用 `yyyy/MM/dd HH:mm`。輸入可用斜線或連字號，`format` 決定顯示與回傳的分隔符。時間範圍為 00:00:00 至 23:59:59。無效文字保留供修正，`Form.validate()` 回傳 `false`。
+
+按 F4 或 Alt+↓ 展開，方向鍵選日期，Tab 移到時間欄。將游標放在時、分或秒後按 ↑ 或 ↓ 調整。按確定或 Enter 寫回，Escape、關閉或點擊外部捨棄面板暫選。純手動輸入可用 Enter 或離焦提交。聚焦底色和 DateBox 一樣延伸到圖示下方。
+
+```html
+<form id="record"><input id="stamp" name="stamp" required></form>
+```
+
+```js
+const stamp = new fabui.EditBox('#stamp', {
+  editor: 'datetime',
+  showSeconds: true,
+  format: 'yyyy/MM/dd HH:mm:ss',
+  clearButton: true,
+  onChange(value, oldValue) { console.log(value, oldValue); }
+});
+const form = new fabui.Form('#record');
+stamp.initValue('2026/12/16 08:00:00');
+stamp.setValue('2026-12-16 15:30:45');
+stamp.getValue();
+stamp.getDate();
+stamp.showPanel().hidePanel();
+stamp.readonly(true).readonly(false);
+stamp.disable().enable();
+stamp.clear();
+form.load({ stamp: '2026-12-16 09:30:00' });
+form.validate();
+form.clear();
+form.reset();
+stamp.dispose();
+form.dispose();
+```
+
+`setValue(value, true)` 和 `Form.load()` 靜默寫入。重複提交相同值不觸發 `onChange`。既有系統需要連字號輸出時設 `format: 'yyyy-MM-dd HH:mm:ss'`。
 
 ### Combo options
 
@@ -236,15 +396,15 @@ fabui.setConfig({
 | `loader` | `null` | 自訂 loader，簽名為 `(params, success, error)`；也可回傳 Promise。 |
 | `queryParams` | `{}` | 遠端載入附加參數。 |
 | `loadFilter` | identity | 將回應轉為 Array 或 `{ rows }` 的 function。 |
-| `panelWidth` / `panelHeight` | `null` / `300` | Popup 尺寸；寬度至少跟隨 EditBox。 |
+| `panelWidth` / `panelHeight` | `null` / `300` | 面板預設跟隨 EditBox 外寬，數字為像素，百分比相對欄位寬度，`auto` 可隨內容加寬。 |
 | `panelMinWidth` / `panelMaxWidth` | `null` | Popup 最小／最大寬度。 |
 | `panelMinHeight` / `panelMaxHeight` | `null` | Popup 最小／最大高度。 |
 | `panelAlign` / `panelValign` | `left` / `auto` | Popup 水平與垂直定位。 |
-| `fitContent` | `true` | 選項內容較寬時自動加寬 Popup；仍受 `panelMaxWidth` 與 viewport 限制。 |
+| `fitContent` | `false` | 啟用時，選項內容較寬會自動加寬 Popup，仍受 `panelMaxWidth` 與 viewport 限制。 |
 | `multiple` | `false` | 啟用多選。 |
 | `separator` | `,` | 多選文字分隔字元。 |
 | `hasDownArrow` | `true` | 顯示右側下拉 icon。 |
-| `selectOnNavigation` | `true` | 鍵盤移動 active item 時同步選取。 |
+| `selectOnNavigation` | `false` | 預設只預覽，按 Enter 確認。設為 `true` 時，鍵盤導覽會同步選取。 |
 | `showItemIcon` | `false` | 顯示資料列的 icon。 |
 | `showValueInList` | `false` | 在選項文字旁顯示原始 value。 |
 | `limitToList` | `false` | 限制輸入內容必須存在於清單。 |
@@ -253,6 +413,16 @@ fabui.setConfig({
 | `filter` / `formatter` | 內建 | 本機篩選與選項顯示 function。 |
 | `onBeforeLoad` / `onLoadSuccess` / `onLoadError` | `null` | 遠端載入 callbacks。 |
 | `onSelect` / `onUnselect` / `onClick` | `null` | 選項互動 callbacks。 |
+
+#### ComboBox 滑鼠與方向鍵
+
+`editable: false` 時，點擊文字區或箭頭可切換下拉面板。`readonly: true` 或 `disabled: true` 時無法展開。展開時以 `valueField` 判斷選取項目，只有顯示文字相同不會選中該列，也不會自動反白首列。
+
+不可編輯的單選 ComboBox 設定 `selectOnNavigation: true` 時，面板關閉按 ↑ 或 ↓ 不會開啟或改值。可按 F4 或 Alt+↓ 展開。面板開啟後，方向鍵從目前導覽列或滑鼠移入的列繼續，否則從有效選取列開始。沒有起點時，↓ 選第一個可用項目，↑ 選最後一個。導覽會跳過停用列並在首尾循環。選取後重繪清單，滑鼠停在原處不會拉回導覽位置。
+
+鍵盤導覽或滑鼠移入有效列時，只在該列顯示主題的滑鼠移入色。滑鼠移動不改變選取值與 `aria-selected`，移出項目後恢復選取底色。
+
+按 Esc 收合後，下次展開會恢復當時的導覽列。即使 `onHidePanel` 呼叫 `setValue(getText(), { silentSelection: true })` 回填顯示文字，也能從原列繼續導覽。恢復位置不會改寫值或觸發選取事件。Enter、滑鼠點選或其他收合方式不保留導覽列。重新載入資料、清空、改成其他值或切換為可編輯、唯讀、停用時，會清除記住的位置。
 
 ### Color options
 
@@ -278,6 +448,9 @@ Date、Combo、Color popup 都支援 `Escape` 與點擊控件外部關閉；點�
 - `getValue()`、`setValue(value, silent?)`、`initValue(value)`。
 - `clear()`、`reset()`、`focus()`、`fix()`、`resize(width, height)`。
 - `disable()`、`enable()`、`readonly(mode)`、`setEditable(mode)`。
+- `setMask(mask, autoUnmask?)` 動態設定文字、日期或時間遮罩，`null` 恢復預設。
+- `setCharCase(mode)` 設定文字、清單及顏色 editor 的 ASCII 英文字母大小寫。
+- `setClearButtonVisible(visible)` 控制已啟用的內建清除鈕，回傳 EditBox。恢復顯示仍受空值、唯讀、停用條件限制。切換時保留選值、焦點和下拉內容，不觸發 change。
 - `on(name, listener)`、`off(name, listener)`。
 - `destroy()`／`dispose()`。
 
@@ -294,10 +467,10 @@ Date、Combo、Color popup 都支援 `Escape` 與點擊控件外部關閉；點�
 | `iconClick` | 全部 | `{ index, icon }` |
 | `buttonClick` | 全部 | `{ button }` |
 | `select` / `unselect` | `combo` | `{ record }` |
-| `select` | `date` / `color` | `{ date }` 或 `{ value }` |
+| `select` | `date` / `datetime` / `color` | `{ date }` 或 `{ value }` |
 | `click` | `combo` | `{ record }` |
 | `loadSuccess` / `loadError` | `combo` | `{ data }` 或 `{ error }` |
-| `showPanel` / `hidePanel` | `date` / `combo` / `color` | `{ panel }` |
+| `showPanel` / `hidePanel` | `date` / `datetime` / `combo` / `color` | `{ panel }` |
 
 ## 類型專用 methods
 
@@ -367,3 +540,7 @@ standalone 100px input width without reserving addon space twice.
 Source demo: [ComboGrid](../demo/dev-combogrid.html). Browser regression checks:
 start `npm run serve`, then run `node build/smoke-combogrid.cjs` (source, Lite and
 minified Lite, including all 17 theme separators; does not rebuild bundles).
+
+### ComboBox 的靜默同步
+
+`setValue(value, true)` 保留既有的選取及取消選取通知，只略過 change。若需要同時略過選取事件，可用 `setValue(value, { silentSelection: true })`。PropertyGrid 以 `updateRow({ index, row, silent:true })` 同步目前 ComboBox 的值時使用此方式。

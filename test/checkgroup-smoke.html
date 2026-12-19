@@ -68,6 +68,8 @@
       checks.disabled = Array.from(host.querySelectorAll('input')).every(function(input) {
         return input.disabled;
       });
+      window.fabui = fabui;
+      await import('../src/locales/fabui-locale.zh-CN.js');
       group.enable().setLocale('zh-CN').setTheme('black');
       checks.localeTheme = host.getAttribute('aria-label') === '复选框组' &&
         host.classList.contains('fg-theme-black') &&

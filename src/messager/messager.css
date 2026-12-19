@@ -1,14 +1,19 @@
 :root .fui-messager-dialog {
-  --fui-messager-icon-size: 36px;
+  --fui-messager-icon-size: 32px;
 }
 
-:root .fui-messager-dialog .fui-window-body {
+/*2026.12.19 by codex, Use the theme border color on the message header without changing the window frame. */
+:root .fui-messager-dialog > .fui-window-header {
+  --fui-window-header-bg: var(--fui-window-border);
+}
+
+:root .fui-messager-dialog > .fui-window-body {
   display: flex;
   padding: 18px 20px;
   align-items: stretch;
 }
 
-:root .fui-messager-dialog .fui-window-footer {
+:root .fui-messager-dialog > .fui-window-footer {
   padding: 7px 10px;
 }
 
@@ -24,6 +29,17 @@
   align-items: center;
 }
 
+:root .fui-messager-auto > :where(.fui-window-body) > .fui-messager-content {
+  min-height: 0;
+  align-self: flex-start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root .fui-messager-plain > .fui-messager-message {
+  white-space: pre-line;
+}
+
+:root .fui-messager-auto > :where(.fui-window-body) > .fui-messager-content-icon,
 :root .fui-messager-content-icon {
   grid-template-columns: var(--fui-messager-icon-size) minmax(0, 1fr);
   column-gap: 14px;
@@ -70,15 +86,92 @@
   gap: 8px;
 }
 
-:root .fui-messager-buttons .fui-button {
+:root .fui-messager-buttons > .fui-button {
   min-width: 78px;
+}
+
+/*2026.12.17 by codex, Keep prompt controls on a full row even when EditBox wraps the source input. */
+:root .fui-messager-content-prompt:is(.fui-messager-content-icon, :has(> .fui-messager-fields)) {
+  min-width: 0;
+  align-self: flex-start;
+  row-gap: 10px;
+}
+
+:root .fui-messager-content-prompt.fui-messager-content-icon {
+  column-gap: 10px;
+}
+
+:root .fui-messager-content-prompt.fui-messager-content-icon > .fui-messager-input {
+  box-sizing: border-box;
+  margin-top: 0;
+}
+
+:root .fui-messager-content-prompt.fui-messager-content-icon > .fui-textbox-field,
+:root .fui-messager-content-prompt > .fui-messager-fields {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+:root .fui-messager-content-prompt > .fui-messager-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+:root .fui-messager-content-prompt > .fui-messager-fields > .fui-textbox-field {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/*2026.12.17 by codex, Center a single unlabeled EditBox within the full input row of a question prompt. */
+:root .fui-messager-content-prompt:has(> .fui-messager-icon.icon-question) > .fui-textbox-field.fui-editbox:not(:has(> .fui-textbox-label)),
+:root .fui-messager-content-prompt:has(> .fui-messager-icon.icon-question) > .fui-messager-fields > .fui-textbox-field.fui-editbox:only-child:not(:has(> .fui-textbox-label)) {
+  justify-content: center;
+}
+
+:root .fui-messager-content-prompt > .fui-messager-fields > .fui-textbox-field > .fui-textbox-label {
+  max-width: 100%;
+  height: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+:root .fui-messager-prompt > .fui-window-body:has(> .fui-messager-content-icon) {
+  padding: 10px 10px 30px;
+}
+
+:root .fui-messager-prompt:not(.fui-window-thin-border, .fui-window-no-border) > .fui-window-body:has(> .fui-messager-content-icon) {
+  padding-top: 9px;
+}
+
+:root .fui-messager-prompt:has(> .fui-window-body > .fui-messager-content-icon) > .fui-window-footer {
+  padding: 5px;
+}
+
+:root .fui-messager-prompt:not(.fui-window-thin-border, .fui-window-no-border):has(> .fui-window-body > .fui-messager-content-icon) > .fui-window-footer {
+  position: relative;
+  top: -1px;
+  border-top: 1px solid var(--fui-window-footer-border, var(--fui-window-border));
+}
+
+:root .fui-messager-prompt.fui-window-thin-border:has(> .fui-window-body > .fui-messager-content-icon) > .fui-window-footer {
+  padding: 5px 8px 8px;
+}
+
+:root .fui-messager-prompt:has(> .fui-window-body > .fui-messager-content-icon) > .fui-window-footer > .fui-messager-buttons {
+  gap: 5px;
+  padding-left: 5px;
+}
+
+:root .fui-messager-prompt:has(> .fui-window-body > .fui-messager-content-icon) > .fui-window-footer > .fui-messager-buttons > .fui-button {
+  min-width: 70px;
 }
 
 :root .fui-messager-toast {
   --fui-messager-show-speed: 600ms;
 }
 
-:root .fui-messager-toast .fui-window-body {
+:root .fui-messager-toast > .fui-window-body {
   padding: 12px 14px;
   line-height: 1.5;
 }

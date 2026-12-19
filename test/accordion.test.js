@@ -157,9 +157,9 @@ test('Accordion uses each theme matching arrow sprite', function() {
 
   Object.keys(expectedHashes).forEach(function(theme) {
     var themeCss = theme === 'default' ? iconCss : readFileSync(
-      new URL('../src/theme/' + theme + '/components.css', import.meta.url),
+      new URL('../src/theme/fabgrid.' + theme + '.css', import.meta.url),
       'utf8'
-    );
+    ) + readFileSync(new URL('../src/theme/sprite-images.css', import.meta.url), 'utf8');
     var png = readFileSync(
       new URL(
         '../src/theme/' + theme + '/images/accordion_arrows.png',
@@ -178,7 +178,9 @@ test('Accordion uses each theme matching arrow sprite', function() {
     );
     assert.match(
       themeCss,
-      /\.fui-accordion \.fui-accordion-toggle\s*\{[\s\S]*?background-image:\s*url\('[^']*accordion_arrows\.png'\)/,
+      theme === 'default' ?
+        /\.fui-accordion \.fui-accordion-toggle\s*\{\s*background-image:\s*url\('[^']*accordion_arrows\.png'\)/ :
+        /\.fui-accordion \.fui-accordion-toggle\s*\{\s*background-image:\s*var\(--fui-accordion-arrows\)/,
       theme + ' rendered arrow'
     );
   });

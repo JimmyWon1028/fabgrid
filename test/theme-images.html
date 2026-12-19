@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>FabUI theme image resolution</title>
+</head>
+<body>
+  <pre id="result">Running</pre>
+  <script type="module">
+    const result = document.getElementById('result');
+    const mode = new URLSearchParams(location.search).get('mode') || 'source';
+    const source = mode === 'source';
+    const suffix = mode === 'min' ? '.min' : '';
+    const root = new URL(source ? '../src/' : '../dist/', location.href);
+    function load(href) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = new URL(href, root);
+      return new Promise((resolve, reject) => {
+        link.onload = () => resolve(link);
+        link.onerror = () => reject(Error(link.href));
+        document.head.append(link);
+      });
+    }
+
+    async function verify(theme, sheet, source) {
+      const fixture = document.body.appendChild(document.createElement('div'));
+      const urls = new Set();
+      const mono = theme === 'mono';
+      const dir = theme + (mono && !source ? '/' : '/images/');
+      function check(classes, file, svg, pseudo = null) {
+        let el = fixture;
+        for (const name of classes.split(' ')) {
+          el = el.appendChild(document.createElement('span'));
+          el.className = name.replaceAll('.', ' ');
+        }
+        const style = getComputedStyle(el, pseudo);
+        const image = style.backgroundImage;
+        const folder = theme === 'default' && file === 'pagination_icons.png' ? 'images/' : dir;
+        const expected = new URL(folder + (mono ? svg + '.svg' : file), sheet.href).href;
+        if (image !== 'url("' + expected + '")') {
+          throw Error(theme + ' ' + classes + ' got ' + image + ' expected ' + expected);
+        }
+        urls.add(expected);
+        return style;
+      }
+      try {
+        for (const component of ['panel', 'window']) {
+          for (const tool of ['minimize', 'maximize', 'restore', 'close', 'collapse', 'expand']) {
+            const name = 'fui-' + component;
+            const style = check(name + ' ' + name + '-tool.' + name + '-tool-' + tool, 'panel_tools.png', 'panel-' + tool);
+            if (tool === 'close' && (style.width !== '16px' || style.height !== '16px' ||
+                style.backgroundPosition !== (mono ? '50% 50%' : '-16px 0px'))) {
+              throw Error(theme + ' ' + component + ' tool geometry ' + [style.width, style.height, style.backgroundPosition]);
+            }
+          }
+        }
+        for (const side of ['up', 'down', 'left', 'right']) {
+          check('fui-layout fui-layout-expand-button.fui-layout-button-' + side, 'layout_arrows.png', 'layout-' + side);
+          check('fui-layout fui-panel fui-panel-tool.fui-panel-tool-custom.fui-layout-button-' + side, 'layout_arrows.png', 'layout-' + side);
+        }
+        for (const state of ['expand', 'collapse']) {
+          check('fui-accordion fui-accordion-toggle.fui-accordion-' + state, 'accordion_arrows.png', 'accordion-' + state);
+        }
+        for (const item of ['close', 'scroll-prev', 'scroll-next']) {
+          check('fui-tabs fui-tabs-' + item, 'tabs_icons.png', 'tabs-' + item.replace('scroll-', ''));
+        }
+        for (const [state, icon] of [['closed', 'expand'], ['open', 'collapse']]) {
+          check('fui-tree fui-tree-expander.fui-tree-expander-' + state, 'tree_icons.png', 'tree-' + icon, '::before');
+        }
+        for (const state of ['unchecked', 'checked', 'mixed']) {
+          check('fui-tree fui-tree-checkbox.fui-tree-checkbox-' + state, 'tree_icons.png', 'tree-checkbox-' + state, '::before');
+        }
+        for (const item of ['file', 'folder', 'folder-open']) {
+          check('fui-tree fui-tree-icon.fui-tree-icon-' + item, 'tree_icons.png', 'tree-' + item, '::before');
+        }
+        check('fui-tree fui-tree-item-lines fui-tree-node fui-tree-indent-line', 'tree_icons.png', 'tree-line', '::before');
+        check('fui-tree fui-tree-node-loading fui-tree-icon.fui-tree-icon-file', 'loading.gif', 'loading', '::before');
+        for (const item of ['first', 'prev', 'next', 'last', 'load']) {
+          check('fg-root fg-pagination-icon.pagination-' + item, 'pagination_icons.png', 'pagination-' + item);
+        }
+        if (theme.startsWith('material')) {
+          check('fui-combobox-arrow', 'combo_arrow.png');
+          check('fui-datebox-trigger', 'datebox_arrow.png');
+          check('fui-calendar-nav', 'calendar_arrows.png');
+        }
+        //2026.12.18 by codex, Also decode every asset declared by the theme, including individual Mono SVGs.
+        function collect(css) {
+          for (const rule of css.cssRules) {
+            if (rule.styleSheet) collect(rule.styleSheet);
+            if (!rule.style) continue;
+            for (const match of rule.style.cssText.matchAll(/url\(["']?([^)"']+)["']?\)/g)) {
+              if (match[1].startsWith('data:')) continue;
+              const url = new URL(match[1], css.href).href;
+              if (!url.startsWith(new URL(dir, sheet.href).href)) throw Error(theme + ' unexpected asset ' + url);
+              urls.add(url);
+            }
+          }
+        }
+        collect(sheet.sheet);
+        await Promise.all([...urls].map(async url => {
+          const image = new Image();
+          image.src = url;
+          await image.decode().catch(() => { throw Error('Failed to decode ' + url); });
+        }));
+        return urls.size;
+      } finally {
+        fixture.remove();
+      }
+    }
+
+    try {
+      await load('fabui' + suffix + '.css');
+      const { default: ui } = await import(new URL('fabui' + suffix + '.js', root));
+      const themes = (ui || window.fabui).Window.themes;
+      if (themes.length !== 17) throw Error('Expected 17 themes');
+      let count = 0;
+      for (const theme of themes) {
+        const sheet = await load('theme/' + (source ? 'fabgrid.' : 'fabui.') + theme + suffix + '.css');
+        count += await verify(theme, sheet, source);
+        sheet.remove();
+      }
+      result.textContent = 'PASS ' + mode + ' ' + themes.length + ' themes / ' + count + ' decoded images';
+    } catch (error) {
+      result.textContent = 'FAIL ' + error.message;
+      throw error;
+    }
+  </script>
+</body>
+</html>

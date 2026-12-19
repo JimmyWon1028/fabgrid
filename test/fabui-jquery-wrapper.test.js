@@ -92,6 +92,7 @@ function createElement(className, dataOptions) {
       return Object.prototype.hasOwnProperty.call(attributes, name) ? attributes[name] : null;
     },
     setAttribute: function(name, value) { attributes[name] = String(value); },
+    removeAttribute: function(name) { delete attributes[name]; },
     matches: function(selector) {
       var classes = selector.split(',').map(function(item) { return item.trim().slice(1); });
       return classes.some(function(name) {
@@ -220,6 +221,33 @@ test('FabUI component plugins initialize, expose options and remain chainable', 
   assert.equal($(element).panel('options').border, false);
   assert.equal($(element).panel('body').jquery, 'stub');
   assert.equal($(element).panel('resize')[0], element);
+});
+
+test('FabUI dialog preserves the original host declaration and identifies the footer before opening', function() {
+  var $ = createJQueryStub();
+  var ui = createFabUiStub();
+  var declarations = [];
+  ui.Window = function(element, options) {
+    declarations.push(element.getAttribute('data-fabui'));
+    if (options.onOpen) options.onOpen.call(element);
+    FakeControl.call(this, element, options);
+  };
+  createFabUiJQuery($, ui);
+  var host = createElement();
+  var options = { footer: createElement(), border: true };
+  $(host).dialog(options);
+  assert.equal(host.getAttribute('data-fabui'), null);
+  var existing = createElement();
+  existing.setAttribute('data-fabui', 'panel');
+  $(existing).dialog({ footer: createElement() });
+  assert.equal(existing.getAttribute('data-fabui'), 'panel');
+  $(createElement()).window(options);
+  $(createElement()).dialog({ ...options, border: 'thin' });
+  $(createElement()).dialog({ ...options, border: false });
+  assert.deepEqual(declarations, ['dialog', 'panel dialog', null, null, null]);
+  var failed = createElement();
+  assert.throws(() => $(failed).dialog({ ...options, onOpen() { throw new Error('open'); } }), /open/);
+  assert.equal(failed.getAttribute('data-fabui'), null);
 });
 
 test('FabUI Layout wrapper maps EasyUI child region options', function() {

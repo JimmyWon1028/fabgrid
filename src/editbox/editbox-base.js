@@ -1,4 +1,4 @@
-var EDITOR_TYPES = ['text', 'number', 'time', 'date', 'combo', 'color', 'combogrid'];
+var EDITOR_TYPES = ['text', 'number', 'time', 'date', 'combo', 'color', 'combogrid', 'datetime'];
 var EDITBOX_THEMES = [
   'default', 'bootstrap', 'cupertino', 'material', 'material-blue',
   'material-teal', 'metro', 'metro-blue', 'metro-gray', 'metro-green',
@@ -30,6 +30,7 @@ function normalizeEditorType(value) {
   if (type === 'text' || type === 'textbox') return 'text';
   if (type === 'number' || type === 'numberbox' || type === 'numeric') return 'number';
   if (type === 'time' || type === 'timebox') return 'time';
+  if (type === 'datetime' || type === 'datetimebox') return 'datetime';
   if (type === 'date' || type === 'datebox' || type === 'calendar') return 'date';
   if (type === 'combo' || type === 'combobox' || type === 'select' || type === 'dropdown') return 'combo';
   if (type === 'colour' || type === 'colorbox' || type === 'colourbox') return 'color';
@@ -57,6 +58,11 @@ function inferEditorType(element, options) {
 
 //2026.10.30 by codex, Share the public facade with the dependency-limited Lite entry.
 export function createEditBoxBaseFactory(definitions, factories) {
+
+  //2026.12.18 by codex, Cancel mouse focus before blur without cancelling click or popup selection.
+  function preserveFocus(event) {
+    if (event.button === 0) event.preventDefault();
+  }
 
   function EditBox(element, options) {
     var childOptions;
@@ -90,8 +96,30 @@ export function createEditBoxBaseFactory(definitions, factories) {
     childOptions.cls = 'fui-editbox' + (childOptions.cls ? ' ' + childOptions.cls : '');
     this._destroyed = false;
     this._control = new factory(this._source, childOptions);
+    if (this._editorType === 'text' && childOptions.mask) {
+      try {
+        this._control.setMask(childOptions.mask, childOptions.autoUnmask);
+      } catch (error) {
+        this._control.destroy();
+        throw error;
+      }
+    }
     this._focusRoot = this._control.textbox().closest('.fui-textbox') || this._control.textbox();
+    if (this._editorType === 'text' && this._control.textbox().tagName === 'INPUT' && this._control.getIcon(0)) {
+      this._focusRoot.classList.add('fui-textbox-single-line');
+    }
     this._focusPanel = typeof this._control.panel === 'function' ? this._control.panel() : null;
+    if (options.focusable === false) {
+      this._pointerField = this._focusRoot.closest('.fui-textbox-field');
+      this._pointerField.addEventListener('mousedown', preserveFocus, true);
+      this._focusRoot.querySelectorAll('input, textarea, button').forEach(function(element) {
+        element.tabIndex = -1;
+      });
+      if (this._focusPanel) {
+        this._focusPanel.tabIndex = -1;
+        this._focusPanel.addEventListener('mousedown', preserveFocus, true);
+      }
+    }
     this._boundFocusOut = this._handleFocusOut.bind(this);
     this._focusRoot.addEventListener('focusout', this._boundFocusOut);
     if (this._focusPanel) {
@@ -153,6 +181,42 @@ export function createEditBoxBaseFactory(definitions, factories) {
 
   EditBox.prototype.getIcon = function(index) {
     return this._control.getIcon(index);
+  };
+
+  //2026.12.16 by codex, Change only the visibility policy of the existing built-in clear button.
+  EditBox.prototype.setClearButtonVisible = function(visible) {
+    var textbox = this._control._textbox || this._control;
+    textbox.setClearButtonVisible(visible);
+    this._control.options().clearButtonVisible = visible !== false;
+    return this;
+  };
+
+  //2026.12.16 by codex, Keep formatting changes local to the editor that owns the data contract.
+  EditBox.prototype.setMask = function(mask, autoUnmask) {
+    if (this._editorType === 'text' || this._editorType === 'date' || this._editorType === 'time') {
+      this._control.setMask(mask, autoUnmask);
+    }
+    return this;
+  };
+
+  EditBox.prototype.setCharCase = function(mode) {
+    var type = this._editorType;
+    var control = this._control;
+    var textbox = control._textbox || control;
+    if (type !== 'text' && type !== 'combo' && type !== 'color') return this;
+    mode = definitions.text.normalizeCharcase(mode);
+    control.options().charcase = mode;
+    textbox.options().charcase = mode;
+    if (textbox._composing) return this;
+    textbox._preserveSelection(function() {
+      if (type === 'combo') {
+        control._applyCharCase();
+      } else {
+        textbox.setValue(textbox.getText(), true);
+        if (type === 'color') control._syncColor();
+      }
+    });
+    return this;
   };
 
   EditBox.prototype.getText = function() {
@@ -254,7 +318,7 @@ export function createEditBoxBaseFactory(definitions, factories) {
   };
 
   EditBox.prototype.focus = function() {
-    this._control.focus();
+    if (!this._pointerField) this._control.focus();
     return this;
   };
 
@@ -349,6 +413,8 @@ export function createEditBoxBaseFactory(definitions, factories) {
   };
 
   EditBox.prototype.off = function(name, listener) {
+    //2026.12.18 by codex, Form may unsubscribe after the editor has already released its listeners.
+    if (!this._control) return this;
     this._control.off(name, listener);
     return this;
   };
@@ -356,6 +422,11 @@ export function createEditBoxBaseFactory(definitions, factories) {
   EditBox.prototype.destroy = function() {
     if (this._destroyed) return;
     this._destroyed = true;
+    if (this._pointerField) {
+      this._pointerField.removeEventListener('mousedown', preserveFocus, true);
+      if (this._focusPanel) this._focusPanel.removeEventListener('mousedown', preserveFocus, true);
+      this._pointerField = null;
+    }
     this._focusRoot.removeEventListener('focusout', this._boundFocusOut);
     if (this._focusPanel) {
       this._focusPanel.removeEventListener('focusout', this._boundFocusOut);
@@ -374,6 +445,7 @@ export function createEditBoxBaseFactory(definitions, factories) {
   EditBox.editorTypes = EDITOR_TYPES.filter(function(type) { return Boolean(factories[type]); });
   EditBox.themes = EDITBOX_THEMES.slice();
   EditBox.defaults = {
+    focusable: true,
     locale: 'en'
   };
   EditBox.locales = { en: {} };

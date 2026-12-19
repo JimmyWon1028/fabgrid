@@ -67,6 +67,7 @@ export function createSplitButtonFactory(
       options
     );
     this._options.duration = Math.max(0, Number(this._options.duration) || 0);
+    if (this._options.arrowClickAction !== 'main') this._options.arrowClickAction = 'menu';
     this._options.hasDownArrow = true;
     this.theme = this.menuButton.theme;
     this.menuButton.button.off('click', this.menuButton._onTriggerClick);
@@ -95,12 +96,17 @@ export function createSplitButtonFactory(
         self.arrowElement.contains(target)
       );
       self._cancelShow();
+      if (self._destroyed || self._options.disabled) return false;
       if (arrowClick) {
-        if (self._fire('ArrowClick', { originalEvent: event }) !== false) {
+        if (!self._fire('ArrowClick', { originalEvent: event })) return false;
+        if (self._destroyed || self._options.disabled) return false;
+        if (self._options.arrowClickAction !== 'main') {
           if (self.menu.hostElement.hidden) self.show(event);
           else self.hide(event);
+          return false;
         }
-        return false;
+        if (!self.menu.hostElement.hidden) self.hide(event);
+        if (self._destroyed || self._options.disabled) return false;
       }
       return self._fire('Click', {
         originalEvent: event,
@@ -298,6 +304,7 @@ export function createSplitButtonFactory(
     menu: null,
     menuOptions: null,
     menuAlign: 'left',
+    arrowClickAction: 'menu',
     duration: 100,
     onClick: null,
     onArrowClick: null,

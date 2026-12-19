@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>FabUI Window content and Layout stacking</title>
+<link rel="stylesheet" href="../src/fabui.css">
+<style>
+  .example-body { display: flex; overflow: hidden; background: #f4f6f8; color: #263746; }
+</style>
+<pre id="result">Running</pre>
+<script type="module">
+  import ui from '../src/fabui.js';
+
+  const result = document.querySelector('#result');
+  const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+  const errors = [];
+  addEventListener('error', e => errors.push(e.message));
+  let theme;
+  let count = 0;
+  function check(ok, name) {
+    if (!ok) throw Error(theme + ' ' + name);
+    count++;
+  }
+  function create(parent, tag = 'div', css = '') {
+    const node = parent.appendChild(document.createElement(tag));
+    node.style.cssText = css;
+    return node;
+  }
+  const rect = node => node.getBoundingClientRect();
+  function hit(node) {
+    const r = rect(node);
+    return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }
+  function drag(node, dx, dy, preview) {
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+      const start = type === 'pointerdown';
+      (start ? node : document).dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 1, button: 0, clientX: 100 + (start ? 0 : dx), clientY: 100 + (start ? 0 : dy)
+      }));
+      if (type === 'pointermove' && preview) preview();
+    }
+  }
+
+  async function resizeHandles() {
+    for (const resizable of [false, true]) {
+      const body = create(document.body, 'div', 'padding:0');
+      const content = create(body, 'div', 'height:180px;cursor:pointer');
+      const w = new ui.Window(body, {
+        width: 340, height: 'auto', resizable, border: 'thin', animate: false
+      });
+      const shell = w.window();
+      const verify = () => {
+        const r = rect(shell);
+        for (const dir of ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw']) {
+          const x = dir.includes('w') ? r.left + 3 : dir.includes('e') ? r.right - 3 : r.left + r.width / 2;
+          const y = dir.includes('n') ? r.top + 3 : dir.includes('s') ? r.bottom - 3 : r.top + r.height / 2;
+          const target = document.elementFromPoint(x, y);
+          const cursor = getComputedStyle(target).cursor;
+          if (resizable && !w.options.maximized) {
+            check(target.dataset.resizeDirection === dir && cursor.endsWith('-resize'), 'resize ' + dir);
+          } else {
+            check(!target.closest('.fui-window-resize') && !cursor.endsWith('-resize'), 'no handle ' + dir);
+            if (!resizable && !w.options.maximized && !dir.includes('n')) {
+              check(target === content && cursor === 'pointer', 'content receives pointer ' + dir);
+            }
+          }
+        }
+      };
+      verify();
+      w.maximize();
+      verify();
+      w.restore();
+      verify();
+      const start = rect(shell);
+      drag(w.header(), 12, 8);
+      check(rect(shell).left === start.left + 12 && rect(shell).top === start.top + 8, 'header drag');
+      content.style.height = '220px';
+      await frame();
+      check(rect(shell).height === start.height + 40 && w.options.height === rect(shell).height, 'auto after drag');
+      w.destroy();
+      body.remove();
+    }
+  }
+
+  async function windows() {
+    const host = create(document.body);
+    const content = create(host, 'div', 'height:168.5px');
+    const error = create(host, 'div', 'line-height:34px');
+    const changes = [];
+    const w = new ui.Window(host, {
+      width: 440, height: 'auto', closed: true, modal: true, animate: false,
+      onResize: (_, e) => changes.push(e.height)
+    });
+    const shell = w.window();
+    const height = () => rect(shell).height;
+    w.open();
+    check(rect(shell).width === 440 && height() === 233.5, 'initial ' + height());
+    check(getComputedStyle(host).padding === '12px' && hit(w.header()), 'standard body');
+    check(document.elementFromPoint(2, 2) === w.maskElement, 'mask');
+    await frame();
+    error.textContent = 'Required';
+    await frame();
+    check(height() === 267.5 && w.options.height === height(), 'validation');
+    check(changes.join() === '267.5', 'resize event count ' + changes);
+    error.textContent = '';
+    await frame();
+    check(height() === 233.5 && changes.join() === '267.5,233.5', 'shrink');
+    const update = () => { error.textContent = ''; };
+    w.on('resize', update);
+    error.textContent = 'Callback';
+    await frame();
+    await frame();
+    w.off('resize', update);
+    check(height() === 233.5 && changes.slice(2).join() === '267.5,233.5', 'resize callback adjusts content');
+    error.textContent = 'Wrap '.repeat(24);
+    const wide = height();
+    w.resize({ width: 250 });
+    check(height() > wide && w.options.height === height(), 'wrap');
+    w.close();
+    check(!w._heightObserver && !w._onBoundsResize && !w._boundsObserver && w._heightFrame === null, 'close');
+    content.style.height = '3000px';
+    w.open();
+    host.scrollTop = 40;
+    check(height() === document.documentElement.clientHeight && host.scrollTop === 40, 'scroll');
+    w.maximize();
+    error.textContent = '';
+    content.style.height = '150px';
+    w.restore();
+    check(height() === 215, 'restore content');
+    w.minimize().restore().collapse().expand();
+    check(height() === 215, 'state changes');
+    const x = rect(shell).left;
+    drag(w.header(), 20, 10);
+    check(rect(shell).left === x + 20, 'drag');
+    drag(shell.querySelector('.fui-window-resize-e'), 35, 0);
+    check(rect(shell).width === 285 && height() === 215, 'width drag');
+    drag(shell.querySelector('.fui-window-resize-s'), 0, 25);
+    check(height() === 240 && !w._heightObserver, 'height drag');
+    w.resize('50%', 'auto').center();
+    check(height() === 215 && Math.abs(rect(shell).top - (innerHeight - 215) / 2) <= 0.5, 'center');
+    w.resize(400, '50%');
+    check(height() === Math.round(innerHeight / 2) && !shell.style.maxHeight, 'percent');
+    w.resize(440, 'auto');
+    w.options.animate = true;
+    w.options.animationDuration = 40;
+    w.maximize().restore().minimize().restore();
+    await new Promise(resolve => setTimeout(resolve, 120));
+    content.style.height = '160.25px';
+    await frame();
+    check(height() === 225.25 && height() === w.options.height, 'resume after interrupted animation');
+    const delivered = changes.length;
+    await new Promise(resolve => {
+      const pending = new ResizeObserver(() => {
+        pending.disconnect();
+        w.destroy();
+        resolve();
+      });
+      pending.observe(shell);
+      content.style.height = '200px';
+    });
+    await frame();
+    check(!w._heightObserver && !w._onBoundsResize && !shell.isConnected &&
+      w._heightFrame === null && changes.length === delivered, 'destroy');
+    host.remove();
+
+    for (const display of ['flex', 'grid']) {
+      const body = create(document.body);
+      body.className = 'example-body';
+      if (display === 'grid') body.style.display = 'grid';
+      const original = body.getAttribute('style');
+      const sample = create(body, 'div', 'width:115px;height:49px;padding:3px;border:1px solid');
+      const read = () => {
+        const s = getComputedStyle(body);
+        return [s.display, s.overflow, s.padding, s.color, s.backgroundColor,
+          rect(sample).width, rect(sample).height].join('/');
+      };
+      const before = read();
+      const footer = create(document.body, 'div', 'height:45px');
+      const parent = new ui.Window(body, { customBody: true, animate: false, footer });
+      check(read() === before && rect(parent.window()).height === 400, display + ' preserved');
+      check(parent.footer().contains(footer) && parent.header().offsetHeight > 0, 'frame');
+      parent.collapse();
+      check(!body.offsetWidth, 'custom hidden');
+      parent.expand().minimize().restore();
+      check(read() === before, 'custom restore');
+      const inner = create(parent.window());
+      const block = create(inner, 'div', 'height:130px');
+      const child = new ui.Window(inner, {
+        inline: true, modal: true, width: '70%', height: 'auto', border: 'thin', animate: false, footer: 'Footer'
+      });
+      const h = rect(child.window()).height;
+      check(hit(child.header()) && h === 34 + 154 + child.footer().offsetHeight, 'nested footer ' + h);
+      block.style.height = '800px';
+      parent.resize(520, 300);
+      await frame();
+      check(child.options.height === parent.window().clientHeight && inner.scrollHeight > inner.clientHeight, 'parent resize');
+      const events = [];
+      child.on('resize', e => events.push(e.height));
+      for (let i = 0; i < 20; i++) block.style.height = (110 + i) + 'px';
+      await frame();
+      check(events.length === 1 && events[0] === h - 1, 'coalesced content updates');
+      child.footer().firstChild.textContent = 'Long footer '.repeat(20);
+      await frame();
+      check(child.options.height > h, 'footer reflow');
+      child.maximize().restore().destroy();
+      check(!child._boundsObserver && !child._heightObserver, 'inline cleanup');
+      parent.destroy();
+      check(read() === before && original === body.getAttribute('style'), 'original style');
+      body.remove();
+    }
+  }
+
+  async function layout() {
+    const root = create(document.body, 'div', 'position:fixed;inset:0');
+    const regions = {};
+    for (const side of ['north', 'south', 'east', 'west', 'center']) {
+      create(root).dataset.region = side;
+      regions[side] = { noheader: true, border: false, width: 140, height: 30, split: side !== 'center' };
+    }
+    const l = new ui.Layout(root, { regions, animate: false, bodyPadding: 0 });
+    const top = create(l.panel('north').body(), 'button', 'width:100%;height:30px');
+    const center = l.panel('center').body();
+    const nested = create(center, 'div', 'width:100%;height:100%');
+    create(nested).dataset.region = 'center';
+    const inner = new ui.Layout(nested, { bodyPadding: 0, regions: { center: { noheader: true } } });
+    const pages = create(inner.panel('center').body(), 'div', 'width:100%;height:100%');
+    pages.innerHTML = '<div title="One"></div><div title="Two"></div>';
+    const tabs = new ui.Tabs(pages, { fit: true });
+    tabs.select(1);
+    const page = tabs.getSelected();
+    check(page === tabs.getTab(1) && hit(top), 'tabs and north');
+    const cover = create(page, 'div', 'position:fixed;inset:0;z-index:1000000');
+    const buttons = [0, 45, 90].map(left => create(cover, 'button',
+      'position:absolute;top:10.5px;width:34px;height:23px;left:' + left + '%'));
+    check(buttons.every(hit) && hit(cover) && cover.contains(document.elementFromPoint(1, innerHeight - 1)), 'fullscreen');
+    l.options.animate = true;
+    l.options.animationDuration = 40;
+    l.collapse('west');
+    await frame();
+    check(buttons.every(hit), 'fullscreen during collapse');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    l.options.animate = false;
+    buttons[0].onclick = () => cover.remove();
+    buttons[0].click();
+    check(hit(top), 'exit');
+    const raised = create(center, 'div', 'position:absolute;inset:0;z-index:15');
+    root.querySelector(':scope > .fui-layout-expand-west').click();
+    check(hit(l.panel('west').panel()), 'float over positioned content');
+    l.expand('west');
+    for (const side of ['west', 'east', 'south', 'north']) {
+      const before = l.getRegionSize(side);
+      const d = side === 'east' || side === 'south' ? -10 : 10;
+      const split = root.querySelector(':scope > .fui-layout-splitter-' + side);
+      drag(split, d, d, () => check(hit(split) && !hit(raised), 'shield ' + side));
+      check(l.getRegionSize(side) === before + 10, 'split ' + side);
+      check(hit(raised), 'release ' + side);
+      l.collapse(side);
+      l.expand(side);
+      check(l.panel(side).isOpen(), 'expand ' + side);
+    }
+    raised.remove();
+    const popup = create(page);
+    const menu = new ui.Menu(popup, { items: [{ text: 'Open' }] });
+    menu.show({ left: 8, top: 1 });
+    check(hit(menu.items[0].target), 'popup menu');
+    menu.hide();
+    const button = new ui.MenuButton(create(page, 'a'), { menu, text: 'Menu' });
+    button.arrowElement.click();
+    check(hit(menu.items[0].target), 'menu button');
+    button.arrowElement.click();
+    button.dispose();
+    menu.dispose();
+    const input = create(page, 'input');
+    const combo = new ui.EditBox(input, { editor: 'combo', data: [{ value: 'A', text: 'Alpha' }] });
+    combo.showPanel();
+    check(hit(combo.panel()), 'combo');
+    combo.hidePanel();
+    const tip = new ui.Tooltip(combo.textbox(), { content: 'Help', showDelay: 0 });
+    tip.show();
+    check(hit(tip.tipElement), 'tooltip');
+    tip.dispose();
+    combo.dispose();
+    const msg = ui.Messager.alert({ msg: 'Message', height: 'auto' });
+    check(hit(msg.header()) && !hit(top) && !msg._heightObserver, 'messager');
+    msg.dispose();
+    tabs.dispose();
+    inner.dispose();
+    l.dispose();
+    root.remove();
+  }
+
+  try {
+    for (theme of ui.Window.themes) {
+      const sheet = document.createElement('link');
+      sheet.rel = 'stylesheet';
+      sheet.href = '../src/theme/fabgrid.' + theme + '.css';
+      await new Promise((resolve, reject) => {
+        sheet.onload = resolve;
+        sheet.onerror = reject;
+        document.head.append(sheet);
+      });
+      await layout();
+      await resizeHandles();
+      await windows();
+      await frame();
+      check(!errors.length, errors.join(', '));
+      sheet.remove();
+    }
+    result.textContent = 'PASS ' + count + ' checks across ' + ui.Window.themes.length + ' themes';
+  } catch (error) {
+    result.textContent = 'FAIL ' + count + ' ' + error.stack;
+  }
+</script>
+</html>

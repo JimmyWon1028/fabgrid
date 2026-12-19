@@ -1,5 +1,5 @@
 .fui-diagram,
-.fui-diagram * {
+.fui-diagram :where([class^="fui-diagram-"], [class*=" fui-diagram-"]) {
   box-sizing: border-box;
 }
 
@@ -248,9 +248,9 @@
 }
 
 .fui-diagram-toolbox-panel-dragging,
-.fui-diagram-toolbox-panel-dragging *,
+.fui-diagram-toolbox-panel-dragging :where([class^="fui-diagram-"], [class*=" fui-diagram-"]),
 .fui-diagram-properties-panel-dragging,
-.fui-diagram-properties-panel-dragging * {
+.fui-diagram-properties-panel-dragging :where([class^="fui-diagram-"], [class*=" fui-diagram-"]) {
   cursor: grabbing !important;
   user-select: none;
 }
@@ -791,7 +791,7 @@
   stroke-width: 1.5;
 }
 
-.fui-diagram-toolbox-preview-shape * {
+.fui-diagram-toolbox-preview-shape :where(path, rect, polygon, polyline, circle, ellipse, line, g, text) {
   fill: none;
 }
 
@@ -830,7 +830,7 @@
 }
 
 .fui-diagram-panning .fui-diagram-viewport,
-.fui-diagram-panning .fui-diagram-viewport * {
+.fui-diagram-panning .fui-diagram-viewport :where([class^="fui-diagram-"], [class*=" fui-diagram-"]) {
   cursor: grabbing !important;
   user-select: none;
 }
@@ -1043,7 +1043,7 @@
 }
 
 .fui-diagram-connect-mode .fui-diagram-viewport,
-.fui-diagram-connect-mode .fui-diagram-viewport * {
+.fui-diagram-connect-mode .fui-diagram-viewport :where([class^="fui-diagram-"], [class*=" fui-diagram-"]) {
   cursor: crosshair !important;
 }
 
@@ -1158,7 +1158,7 @@
 }
 
 .fui-diagram-view-toolbar-dragging,
-.fui-diagram-view-toolbar-dragging * {
+.fui-diagram-view-toolbar-dragging :where([class^="fui-diagram-"], [class*=" fui-diagram-"]) {
   cursor: grabbing !important;
   user-select: none !important;
 }

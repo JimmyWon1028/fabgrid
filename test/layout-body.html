@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI Layout body sizing</title>
+  <style>
+    body { margin: 0; }
+    #result { margin: 0; min-height: 24px; }
+    #fixture { width: 1100px; height: 800px; }
+    .fill { width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <pre id="result">Running</pre>
+  <div id="fixture"></div>
+  <script type="module">
+    const min = new URLSearchParams(location.search).has('min');
+    const fixture = document.querySelector('#fixture');
+    const result = document.querySelector('#result');
+    let count = 0;
+    function check(ok, message) {
+      if (!ok) throw new Error(message);
+      count++;
+    }
+    function load(url) {
+      const css = url.endsWith('.css');
+      const node = document.createElement(css ? 'link' : 'script');
+      if (css) {
+        node.href = url;
+        node.rel = 'stylesheet';
+      } else node.src = url;
+      return new Promise((resolve, reject) => {
+        node.onload = resolve;
+        node.onerror = () => reject(new Error(url));
+        document.head.appendChild(node);
+      });
+    }
+    function size(element, width, height, label) {
+      const rect = element.getBoundingClientRect();
+      check(rect.width === width && rect.height === height,
+        label + ': ' + rect.width + 'x' + rect.height + ' expected ' + width + 'x' + height);
+    }
+    function fits(element, label) {
+      check(element.scrollWidth === element.clientWidth && element.scrollHeight === element.clientHeight,
+        label + ' overflow ' + (element.scrollWidth - element.clientWidth) + ',' + (element.scrollHeight - element.clientHeight));
+    }
+    function drag(host, side, delta) {
+      const splitter = host.querySelector(':scope > .fui-layout-splitter-' + side);
+      const sign = side === 'east' || side === 'south' ? -1 : 1;
+      for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+        const at = 100 + (type === 'pointerdown' ? 0 : sign * delta);
+        (type === 'pointerdown' ? splitter : document).dispatchEvent(new PointerEvent(type, {
+          clientX: at, clientY: at, bubbles: true, button: 0, pointerId: 1
+        }));
+      }
+    }
+    const plain = { border: false, noheader: true, animate: false };
+    const edges = ['west', 'north', 'east', 'south'];
+    function testRegions(ui, splitSize, scripted) {
+      const regions = {};
+      const widths = { west: 400, east: 150 };
+      const heights = { north: 314, south: 90 };
+      fixture.innerHTML = '<div></div>';
+      const host = fixture.firstElementChild;
+      for (const side of [...edges, 'center']) {
+        const region = document.createElement('div');
+        region.dataset.region = side;
+        if (!scripted) region.dataset.split = 'true';
+        const width = scripted ? 711 : widths[side] || 752;
+        const height = scripted ? 462 : heights[side] || 512;
+        region.setAttribute('style', 'width:' + width + 'px;height:' + height + 'px;padding:0');
+        region.innerHTML = '<div class="fill"></div>';
+        host.appendChild(region);
+        regions[side] = { ...plain };
+        if (scripted && side !== 'center') {
+          regions[side].split = true;
+          if (widths[side]) regions[side].width = widths[side];
+          else regions[side].height = heights[side];
+        }
+      }
+      const originals = [...host.children].map(node => [node, node.getAttribute('style')]);
+      const layout = new ui.Layout(host, { fit: true, includeSplitSize: true, animate: false, splitSize, regions });
+      function verify(side, delta = 0) {
+        const panel = layout.panel(side);
+        const width = widths[side] ? widths[side] + delta - splitSize :
+          side === 'center' ? host.clientWidth - 550 : host.clientWidth;
+        const height = heights[side] ? heights[side] + delta - splitSize : host.clientHeight - 404;
+        for (const node of [panel.panel(), panel.body(), panel.body().firstElementChild]) {
+          size(node, width, height, side + ' ' + node.className);
+          fits(node, side);
+        }
+      }
+      verify('center');
+      for (const side of edges) {
+        verify(side);
+        const panel = layout.panel(side);
+        panel.maximize();
+        size(panel.body(), host.clientWidth, host.clientHeight, side + ' maximized');
+        panel.restore();
+        verify(side);
+        for (let i = 0; i < 3; i++) {
+          drag(host, side, 13);
+          verify(side, 13);
+          drag(host, side, -13);
+          layout.collapse(side);
+          check(panel.panel().hidden, side + ' collapsed');
+          layout.expand(side);
+          layout.hide(side).show(side);
+          verify(side);
+          verify('center');
+        }
+      }
+      layout.unsplit('west');
+      size(layout.panel('west').body(), 400, 396, 'unsplit');
+      layout.split('west');
+      verify('west');
+      layout.dispose();
+      for (const [index, [node, style]] of originals.entries()) {
+        check(host.children[index] === node && node.getAttribute('style') === style, 'restore ' + node.dataset.region);
+      }
+    }
+    function testBoxModel(ui) {
+      for (const sizing of ['border-box', 'content-box']) {
+        fixture.innerHTML = `<div>
+          <div data-region="west" style="width:400px;height:500px;box-sizing:${sizing};padding:4px 7px;border:2px solid">
+            <div class="fill"></div>
+          </div>
+          <div data-region="center"></div>
+        </div>`;
+        const layout = new ui.Layout(fixture.firstElementChild, {
+          fit: true, regions: { west: { includeSplitSize: true, split: true, title: 'Header', footer: 'Footer' } }
+        });
+        const west = layout.panel('west');
+        const height = 800 - west.header().offsetHeight - west.footer().offsetHeight;
+        size(west.body(), 395, height, sizing);
+        size(west.body().firstElementChild, 377, height - 12, sizing + ' fill');
+        fits(west.body(), sizing);
+        layout.dispose();
+      }
+      fixture.innerHTML = `<div>
+        <div data-region="west" data-split="true" style="width:400px;padding:0"></div>
+        <div data-region="center"></div>
+      </div>`;
+      const layout = new ui.Layout(fixture.firstElementChild, { fit: true, includeSplitSize: false });
+      check(layout.panel('west').body().style.width === '400px' && layout.panel('center').panel().offsetLeft === 405, 'legacy');
+      layout.dispose();
+      const standalone = new ui.Panel(fixture.querySelector('[data-region="west"]'), { width: 450 });
+      check(standalone.body().style.width === '400px' && standalone.panel().offsetWidth === 450, 'independent panel');
+      standalone.dispose();
+      fixture.innerHTML = '<div><div data-region="center"></div></div>';
+      const dynamic = new ui.Layout(fixture.firstElementChild, { fit: true, includeSplitSize: true });
+      const added = dynamic.add({ ...plain, region: 'west', width: 400, split: true });
+      size(added.body(), 395, 800, 'JavaScript west');
+      dynamic.remove('west');
+      const override = dynamic.add({ ...plain, region: 'west', width: 400, split: true, includeSplitSize: false });
+      size(override.body(), 400, 800, 'legacy override');
+      check(dynamic.panel('center').panel().offsetLeft === 405, 'legacy override splitter');
+      dynamic.dispose();
+    }
+    function testPanelBorders(ui, outerBorder, innerBorder, title) {
+      fixture.innerHTML = '<div><div data-region="center"><div><div><div data-region="center"></div></div></div></div></div>';
+      const options = { fit: true, animate: false };
+      const region = { border: outerBorder, bodyPadding: 0, title: 'Outer', footer: 'Footer' };
+      const outer = new ui.Layout(fixture.firstElementChild, { ...options, regions: { center: region } });
+      const center = outer.panel('center');
+      const panel = new ui.Panel(center.body().firstElementChild, {
+        ...options, border: innerBorder, bodyPadding: 0, title, footer: 'Footer'
+      });
+      const nested = new ui.Layout(panel.body().firstElementChild, { ...options, regions: { center: region } });
+      function verify(item, border, label) {
+        function edges(element, expected, part) {
+          const css = getComputedStyle(element);
+          const widths = ['Top', 'Right', 'Bottom', 'Left'].map(side => css['border' + side + 'Width']);
+          check(widths.join(' ') === expected, label + ' ' + part + ' borders ' + widths.join(' '));
+        }
+        const top = item.header().hidden ? '1px' : '0px';
+        edges(item.body(), border ? top + ' 1px 1px 1px' : '0px 0px 0px 0px', 'body');
+        edges(item.header(), border ? '1px 1px 1px 1px' : '0px 0px 1px 0px', 'header');
+        edges(item.footer(), border ? '0px 1px 1px 1px' : '0px 0px 0px 0px', 'footer');
+        check(getComputedStyle(item.body()).padding === '0px', label + ' padding');
+      }
+      verify(center, outerBorder, 'outer region');
+      verify(panel, innerBorder, 'inner panel');
+      verify(nested.panel('center'), outerBorder, 'nested region');
+      check(Boolean(panel.header().offsetHeight) === Boolean(title), 'header visibility');
+      nested.dispose();
+      panel.dispose();
+      outer.dispose();
+    }
+    function testSharedBorder(ui, westBorder, centerBorder, split) {
+      fixture.innerHTML = '<div><div data-region="west"></div><div data-region="center"></div></div>';
+      const layout = new ui.Layout(fixture.firstElementChild, {
+        fit: true, animate: false, splitSize: 5, bodyPadding: 0,
+        regions: {
+          west: { width: 150, border: westBorder, split, noheader: true },
+          center: { border: centerBorder, noheader: true }
+        }
+      });
+      const west = layout.panel('west').panel();
+      const center = layout.panel('center').panel();
+      function verify(left) {
+        check(center.offsetLeft === left, 'center left ' + center.offsetLeft + ' expected ' + left);
+        check(center.offsetLeft + center.offsetWidth === fixture.clientWidth, 'center right');
+      }
+      const left = split ? 155 : westBorder && centerBorder ? 149 : 150;
+      verify(left);
+      check(west.offsetWidth === 150 && layout.getRegionSize('west') === 150, 'west size');
+      layout.hide('west');
+      verify(0);
+      layout.show('west');
+      verify(left);
+      layout.collapse('west');
+      verify(28);
+      layout.expand('west');
+      verify(left);
+      layout.dispose();
+    }
+    function testBottomTabs(ui) {
+      fixture.innerHTML = '<div><div title="A"></div><div title="B"></div></div>';
+      const tabs = new ui.Tabs(fixture.firstElementChild, {
+        width: 500, height: 200, tabHeight: 32, tabPosition: 'bottom', border: false
+      });
+      size(tabs.header, 500, 34, 'borderless header');
+      size(tabs.panels.firstElementChild, 500, 166, 'borderless content');
+      check(getComputedStyle(tabs.list).borderTopWidth === '1px', 'bottom tab divider');
+      tabs.setOptions({ border: true });
+      size(tabs.panels.firstElementChild, 498, 164, 'bordered content');
+      tabs.setOptions({ border: false });
+      tabs.select(1);
+      tabs.resize(420, 180);
+      size(tabs.panels.lastElementChild, 420, 146, 'resized borderless content');
+      tabs.dispose();
+    }
+    function testNested(ui, width, height) {
+      fixture.innerHTML = `<div>
+        <div data-region="north" data-split="true" style="height:${height}px;padding:0">
+          <div>
+            <div data-region="west" data-split="true" style="width:${width}px;padding:0">
+              <div class="fill"></div>
+            </div>
+            <div data-region="center" style="width:500px;height:200px;padding:0">
+              <div><div title="Tab"><div style="padding:0"><div class="fill"></div></div></div></div>
+            </div>
+          </div>
+        </div>
+        <div data-region="center" style="padding:0"></div>
+      </div>`;
+      const options = { fit: true, includeSplitSize: true, animate: false };
+      const outer = new ui.Layout(fixture.firstElementChild, { ...options, regions: { north: plain, center: plain } });
+      const inner = new ui.Layout(outer.panel('north').body().firstElementChild, { ...options, regions: { west: plain, center: plain } });
+      const center = inner.panel('center').body();
+      const tabs = new ui.Tabs(center.firstElementChild, { fit: true });
+      const panel = new ui.Panel(center.querySelector('.fill').parentNode, { ...plain, fit: true });
+      const createGrid = host => new ui.FabGrid(host, {
+        itemsSource: [{ first: 'A', last: 'B' }, { first: 'C', last: 'D' }],
+        columns: [{ binding: 'first', width: 80 }, { binding: 'last', width: '*' }]
+      });
+      const leftGrid = createGrid(inner.panel('west').body().firstElementChild);
+      const tabGrid = createGrid(panel.body().firstElementChild);
+      function verify(delta) {
+        const w = width + delta;
+        const h = height + delta;
+        size(leftGrid.hostElement.querySelector('.fg-root'), w - 5, h - 5, 'west Grid');
+        size(center, fixture.clientWidth - w, h - 5, 'nested center');
+        check(center.parentElement.offsetLeft === w && outer.panel('center').panel().offsetTop === h, 'center position');
+        size(tabGrid.hostElement.querySelector('.fg-root'), panel.body().clientWidth, panel.body().clientHeight, 'tab Grid');
+        for (const grid of [leftGrid, tabGrid]) {
+          const root = grid.hostElement.querySelector('.fg-root');
+          fits(grid.bodyScroll, 'Grid viewport');
+          const corner = root.querySelector('.fg-cell[data-row="1"][data-col="1"]').getBoundingClientRect();
+          const rect = root.getBoundingClientRect();
+          check(corner.right <= rect.right && corner.bottom <= rect.bottom && corner.width > 0 && corner.height > 0, 'last cell');
+          for (let node = root; node !== fixture; node = node.parentElement) {
+            const box = node.getBoundingClientRect();
+            check(rect.right <= box.right && rect.bottom <= box.bottom, 'Grid clipped by ' + node.className);
+            fits(node, node.className);
+          }
+        }
+      }
+      verify(0);
+      for (let i = 0; i < 3; i++) {
+        drag(inner.hostElement, 'west', 17);
+        drag(outer.hostElement, 'north', 17);
+        verify(17);
+        drag(inner.hostElement, 'west', -17);
+        drag(outer.hostElement, 'north', -17);
+        outer.collapse('north').expand('north');
+        inner.collapse('west').expand('west');
+        verify(0);
+      }
+      leftGrid.setItemsSource(Array.from({ length: 80 }, (_, first) => ({ first, last: first })));
+      leftGrid.scrollIntoView(79, 1);
+      const last = leftGrid.root.querySelector('.fg-cell[data-row="79"][data-col="1"]').getBoundingClientRect();
+      const viewport = leftGrid.bodyScroll.getBoundingClientRect();
+      check(last.right <= viewport.right && last.bottom <= viewport.bottom &&
+        last.left >= viewport.left && last.top >= viewport.top, 'last row and column visible');
+      for (const control of [tabGrid, leftGrid, panel, tabs, inner, outer]) control.dispose();
+    }
+    async function testViewport(ui) {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'display:block;border:0;width:100%;height:100%';
+      const ready = new Promise(resolve => { frame.onload = resolve; });
+      frame.srcdoc = `<!doctype html><link rel="stylesheet" href="${min ? '../dist/fabui.min.css' : '../src/fabui.css'}">
+        <body style="margin:0;height:100vh">
+          <div>
+            <div data-region="west" data-split="true" style="width:400px;padding:0"></div>
+            <div data-region="center" style="width:900px;height:800px;padding:0">
+              <div style="width:100%;height:100%"></div>
+            </div>
+          </div>
+        </body>`;
+      fixture.replaceChildren(frame);
+      await ready;
+      const win = frame.contentWindow;
+      const host = frame.contentDocument.body.firstElementChild;
+      const layout = new ui.Layout(host, {
+        fit: true, includeSplitSize: true, regions: { west: plain, center: plain }
+      });
+      const center = layout.panel('center').body();
+      for (const [width, height] of [[900, 620], [1230, 820], [1100, 800]]) {
+        const resized = new Promise(resolve => win.addEventListener('resize', resolve, { once: true }));
+        fixture.style.width = width + 'px';
+        fixture.style.height = height + 'px';
+        await resized;
+        await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+        size(layout.panel('west').body(), 395, height, 'resized west');
+        size(center.firstElementChild, width - 400, height, 'resized center');
+        fits(center, 'resized center');
+      }
+      layout.dispose();
+      frame.remove();
+    }
+    try {
+      await load(min ? '../dist/fabui.min.css' : '../src/fabui.css');
+      if (min) await load('../dist/fabui.min.js');
+      const ui = min ? window.fabui : (await import('../src/fabui.js')).default;
+      const theme = new URLSearchParams(location.search).get('theme');
+      if (theme && ui.Panel.themes.includes(theme)) {
+        await load(min ? '../dist/theme/fabui.' + theme + '.min.css' : '../src/theme/fabgrid.' + theme + '.css');
+      }
+      for (const outer of [false, true]) {
+        for (const inner of [true, false]) {
+          for (const title of ['Inner', '']) testPanelBorders(ui, outer, inner, title);
+          for (const split of [false, true]) testSharedBorder(ui, outer, inner, split);
+        }
+      }
+      testBottomTabs(ui);
+      for (const splitSize of [5, 3, 8, 10]) {
+        testRegions(ui, splitSize, false);
+        testRegions(ui, splitSize, true);
+      }
+      testBoxModel(ui);
+      testNested(ui, 400, 314);
+      testNested(ui, 300, 320);
+      await testViewport(ui);
+      result.textContent = 'PASS ' + count + (min ? ' min' : ' source');
+      fixture.replaceChildren();
+    } catch (error) {
+      result.textContent = 'FAIL ' + count + ' ' + error.stack;
+    }
+  </script>
+</body>
+</html>

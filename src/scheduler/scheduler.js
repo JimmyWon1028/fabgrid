@@ -1415,8 +1415,10 @@ export function createSchedulerFactory(fabui) {
     descriptionInput.rows = 3;
     startDateInput.type = 'text';
     startTimeInput.type = 'time';
+    startTimeInput.className = 'fui-scheduler-editor-time';
     endDateInput.type = 'text';
     endTimeInput.type = 'time';
+    endTimeInput.className = 'fui-scheduler-editor-time';
     allDayInput.type = 'checkbox';
     allDayInput.checked = original.isAllDay === true;
     this._createEditorField(form, this._message('title'), titleInput);

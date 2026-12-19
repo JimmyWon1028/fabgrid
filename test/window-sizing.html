@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI Window sizing</title>
+</head>
+<body>
+  <pre id="result">Running</pre>
+  <script type="module">
+    const result = document.querySelector('#result');
+    const mode = new URLSearchParams(location.search).get('mode') || 'source';
+    const path = mode === 'source' ? '../src/fabui' : '../dist/fabui.min';
+    const size = node => [node.offsetWidth, node.offsetHeight].join('x');
+    let count = 0;
+    function check(ok, label) {
+      if (!ok) throw new Error(label);
+      count++;
+    }
+    async function runTests() {
+      const sheet = document.createElement('link');
+      sheet.rel = 'stylesheet';
+      sheet.href = path + '.css';
+      await new Promise((resolve, reject) => {
+        sheet.onload = resolve;
+        sheet.onerror = reject;
+        document.head.append(sheet);
+      });
+      const ui = (await import(path + '.js')).default || window.fabui;
+      if (window.frameElement && location.search.includes('viewport')) {
+        const sample = document.body.appendChild(document.createElement('div'));
+        const win = new ui.Window(sample, {
+          width: '60%', height: '50%', fixed: true, border: 'thin', animate: false
+        });
+        win.center();
+        result.textContent = 'ready';
+        return;
+      }
+      const width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight;
+      const common = { closed: true, modal: true, fixed: true, constrain: true, animate: false };
+      const makeHost = () => document.body.appendChild(document.createElement('div'));
+      const observations = [];
+      function run(border, footer, header, kind) {
+        const host = makeHost();
+        const row = document.createElement('div');
+        const buttons = footer ? ['OK', 'Cancel'].map(text => {
+          const link = row.appendChild(document.createElement('a'));
+          return new ui.Button(link, { text, iconCls: 'icon-ok' });
+        }) : [];
+        const opts = {
+          ...common, border, footer: footer ? row : null, title: header ? 'Title' : '',
+          noheader: !header, resizable: false, iconCls: 'icon-copy'
+        };
+        if (kind === 'inline') {
+          host.style.cssText = 'width:300px;height:200px;padding:0';
+          host.innerHTML = '<form style="padding:25px 20px 10px 40px"><p>Label</p></form>';
+        } else if (kind === 'resolved') {
+          //2026.12.16 by codex, Simulate a caller resolving percentages before creating a Window.
+          host.style.cssText = 'width:60%;height:50%;padding:0';
+          opts.width = Math.round(width * parseFloat(host.style.width) / 100);
+          opts.height = Math.round(height * parseFloat(host.style.height) / 100);
+        } else {
+          host.style.padding = '0';
+          opts.width = 320;
+          opts.height = 300;
+          opts.resizable = true;
+        }
+        const original = host.getAttribute('style');
+        const win = new ui.Window(host, opts);
+        const shell = win.window();
+        const label = [border, footer, header, kind].join('/');
+        function verify(w, h) {
+          check(size(shell) === w + 'x' + h, label + ' outer ' + size(shell));
+          const rect = shell.getBoundingClientRect();
+          check(Math.abs(rect.left - (width - w) / 2) <= 0.5 &&
+            Math.abs(rect.top - (height - h) / 2) <= 0.5, label + ' center');
+          check(!!win.header().offsetHeight === header && !!win.footer().offsetHeight === footer, label + ' chrome');
+          const css = getComputedStyle(shell);
+          const frame = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+            .reduce((n, prop) => n + parseFloat(css[prop]), 0);
+          const inset = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
+            .reduce((n, prop) => n + parseFloat(css[prop]), 0);
+          const right = rect.right - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight);
+          check(host.offsetWidth === w - inset && host.getBoundingClientRect().right === right,
+            label + ' width allocation ' + host.offsetWidth + ' expected ' + (w - inset));
+          check(frame + win.header().offsetHeight + host.offsetHeight + win.footer().offsetHeight === h,
+            label + ' height allocation');
+        }
+        check(!win.isOpen(), label + ' initially closed');
+        win.center().open();
+        verify(opts.width || 300, opts.height || 200);
+        //2026.12.17 by codex, Keep the regular, borderless and headerless collapse minimum unchanged.
+        const expanded = size(shell);
+        const short = border === 'thin' && header ? 34 : 38;
+        win.collapse();
+        check(shell.offsetHeight === short && win._getCollapsedHeight() === short, label + ' collapse');
+        win.expand();
+        check(size(shell) === expanded, label + ' expand');
+        win.minimize();
+        check(shell.offsetHeight === 38, label + ' minimize');
+        win.restore();
+        check(size(shell) === expanded, label + ' restore');
+        if (border === 'thin' && header && footer && kind !== 'resolved') {
+          observations.push(kind + ' outer ' + size(shell) + ' body ' + size(host));
+          if (kind === 'reference') check(size(host) === '318x222', 'reference body');
+          if (kind === 'inline') {
+            buttons.forEach(button => button.setText(''));
+            win.close().open();
+            buttons[0].setText('OK');
+            buttons[1].setText('Cancel');
+            verify(300, 200);
+            check(win.header().offsetHeight === 32 && win.footer().offsetHeight === 44 &&
+              host.offsetHeight === 122, 'late button labels preserve requested height');
+          }
+        }
+        for (let i = 0; i < 2; i++) {
+          win.maximize();
+          verify(width, height);
+          win.restore();
+          verify(opts.width || 300, opts.height || 200);
+          win.close().center().open();
+          verify(opts.width || 300, opts.height || 200);
+        }
+        win.resize({ width: 370, height: 260 }).center();
+        verify(370, 260);
+        win.close().open();
+        verify(370, 260);
+        buttons.forEach(button => button.dispose());
+        win.dispose();
+        check(host.getAttribute('style') === original && !shell.isConnected, label + ' dispose');
+        host.remove();
+      }
+      for (const border of ['thin', true, false]) {
+        for (const footer of [true, false]) {
+          for (const header of [true, false]) {
+            for (const kind of ['inline', 'resolved', 'reference']) run(border, footer, header, kind);
+          }
+        }
+      }
+      for (const source of ['inline', 'options']) {
+        const host = makeHost();
+        const opts = { ...common, border: 'thin', footer: 'Footer' };
+        Object.assign(source === 'inline' ? host.style : opts, { width: '60%', height: '50%' });
+        const original = host.getAttribute('style');
+        const win = new ui.Window(host, opts);
+        const expected = Math.round(width * 60 / 100) + 'x' + Math.round(height * 50 / 100);
+        win.open();
+        check(size(win.window()) === expected, source + ' percentage ' + size(win.window()));
+        check(win.options.width === win.window().offsetWidth && win.options.height === win.window().offsetHeight,
+          source + ' numeric options');
+        check(host.offsetWidth === win.options.width - 2, source + ' body');
+        observations.push(source + ' raw 60% x 50% = ' + size(win.window()) + ' in ' + width + 'x' + height);
+        win.maximize().restore().minimize().restore().collapse().expand().close().open();
+        check(size(win.window()) === expected, source + ' restore');
+        win.resize('125%', '1%');
+        check(size(win.window()) === width + 'x100', source + ' limits');
+        win.resize({ width: '37.5%', height: 220 });
+        check(size(win.window()) === Math.round(width * 0.375) + 'x220', source + ' mixed');
+        win.dispose();
+        check(host.getAttribute('style') === original, source + ' restore styles');
+        host.remove();
+      }
+      const parent = makeHost();
+      parent.style.cssText = 'position:relative;width:800px;height:600px;border:3px solid';
+      const content = parent.appendChild(document.createElement('div'));
+      content.style.cssText = 'width:300px;height:200px;padding:5px 7px;box-sizing:content-box';
+      content.innerHTML = '<div style="width:100%;height:100%"></div>';
+      const changes = [];
+      const embedded = new ui.Window(content, {
+        ...common, border: 'thin', inline: true, fixed: false, width: '60%', height: '50%',
+        onResize: (sender, e) => changes.push([e.width, e.height].join('x'))
+      });
+      const frame = embedded.window();
+      embedded.center().open();
+      check(size(frame) === '480x300' && frame.offsetLeft === 160 && frame.offsetTop === 150, 'parent sizing');
+      check(size(content) === '478x266' && size(content.firstElementChild) === '464x256', 'content box');
+      embedded.maximize();
+      parent.style.width = '1000px';
+      embedded.restore();
+      check(size(frame) === '600x300' && frame.offsetLeft === 200, 'restore to current parent');
+      embedded.close();
+      parent.style.height = '700px';
+      embedded.open();
+      check(size(frame) === '600x350' && frame.offsetTop === 175, 'reopen with current bounds');
+      embedded.resize({ width: '45%' });
+      check(changes.join() === '450x350', 'resize event in pixels');
+      embedded.move({ left: 21, top: 37 });
+      parent.style.width = '800px';
+      embedded.resize();
+      check(size(frame) === '360x350' && frame.offsetLeft === 21 && frame.offsetTop === 37, 'retain move');
+      function drag(direction, dx, dy, cancel) {
+        const handle = frame.querySelector('[data-resize-direction="' + direction + '"]');
+        for (const type of ['pointerdown', 'pointermove', cancel ? 'pointercancel' : 'pointerup']) {
+          const down = type === 'pointerdown';
+          (down ? handle : document).dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: 1, clientX: down ? 0 : dx, clientY: down ? 0 : dy
+          }));
+        }
+      }
+      drag('se', 30, 40, true);
+      parent.style.height = '600px';
+      embedded.resize();
+      check(size(frame) === '360x300', 'cancel retains percentages');
+      drag('e', 20, 0, false);
+      parent.style.width = '900px';
+      parent.style.height = '700px';
+      embedded.resize();
+      check(size(frame) === '380x350', 'drag fixes just one axis');
+      embedded.resize(320, 300);
+      parent.style.height = '600px';
+      embedded.close().open();
+      check(size(frame) === '320x300', 'explicit pixels replace ratios');
+      embedded.dispose();
+      parent.remove();
+      if (location.search.includes('live')) {
+        const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const holder = makeHost();
+        holder.style.cssText = 'position:relative;width:800px;height:600px';
+        const host = holder.appendChild(document.createElement('div'));
+        let events = 0;
+        const responsive = new ui.Window(host, {
+          width: '50%', height: '60%', inline: true, animate: false,
+          onResize: () => events++
+        });
+        await tick();
+        holder.style.width = '700px';
+        await tick();
+        check(size(responsive.window()) === '350x360' && events === 1, 'observed parent resize');
+        responsive.close();
+        holder.style.width = '900px';
+        await tick();
+        check(events === 1 && responsive.options.width === 350, 'closed listener');
+        responsive.open();
+        check(size(responsive.window()) === '450x360', 'closed parent resize');
+        responsive.dispose();
+        holder.style.width = '800px';
+        await tick();
+        check(events === 1 && !responsive._boundsObserver, 'disposed observer');
+        holder.remove();
+        const child = document.createElement('iframe');
+        const ready = new Promise(resolve => { child.onload = resolve; });
+        child.style.cssText = 'border:0;width:800px;height:600px';
+        child.src = '?mode=' + mode + '&viewport';
+        document.body.append(child);
+        await ready;
+        for (let i = 0; i < 120 && child.contentDocument.querySelector('#result').textContent === 'Running'; i++) {
+          await tick();
+        }
+        const shell = child.contentDocument.querySelector('.fui-window');
+        check(size(shell) === '480x300', 'initial iframe viewport');
+        child.style.cssText = 'border:0;width:1000px;height:700px';
+        await tick();
+        check(size(shell) === '600x350' && shell.offsetLeft === 200 && shell.offsetTop === 175,
+          'responsive viewport and centering');
+        child.remove();
+      }
+      result.textContent = ['PASS ' + count + ' ' + mode + ' window sizes', ...observations].join('\n');
+    }
+    try {
+      await runTests();
+    } catch (error) {
+      result.textContent = 'FAIL ' + count + ' ' + error.stack;
+    }
+  </script>
+</body>
+</html>

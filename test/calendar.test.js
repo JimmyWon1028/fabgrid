@@ -19,6 +19,8 @@ test('Calendar exposes EasyUI-compatible defaults', function() {
   assert.equal(fabui.Calendar.defaults.border, true);
   assert.equal(fabui.Calendar.defaults.showWeek, false);
   assert.equal(fabui.Calendar.defaults.showLunar, false);
+  assert.equal(fabui.Calendar.defaults.holidays, null);
+  assert.equal(fabui.Calendar.defaults.showPreviousWeek, false);
   assert.equal(fabui.Calendar.defaults.firstDay, 0);
   assert.equal(typeof fabui.Calendar.defaults.formatter, 'function');
   assert.equal(typeof fabui.Calendar.defaults.styler, 'function');
@@ -37,6 +39,13 @@ test('Calendar keeps DatePopup theme and lunar helpers shared', function() {
   assert.equal(normalizeDatePopupTheme('pepper'), 'pepper-grinder');
   assert.equal(normalizeDatePopupTheme('material-teal'), 'material-teal');
   assert.equal(typeof formatDatePopupLunarText(new Date(2026, 6, 18), 'zh-TW'), 'string');
+});
+
+test('Calendar displays Chinese lunar new year, leap months and winter dates', function() {
+  assert.equal(formatDatePopupLunarText(new Date(2026, 1, 17), 'zh-TW'), '正月 初一');
+  assert.equal(formatDatePopupLunarText(new Date(2025, 6, 25), 'zh-TW'), '閏六月 初一');
+  assert.equal(formatDatePopupLunarText(new Date(2026, 11, 9), 'zh-TW'), '冬月 初一');
+  assert.equal(formatDatePopupLunarText(new Date(2026, 11, 25), 'zh-TW'), '十七');
 });
 
 test('Calendar factory validates its dependencies at construction time', function() {

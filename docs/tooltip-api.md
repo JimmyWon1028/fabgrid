@@ -37,7 +37,7 @@ var tooltip = new fabui.Tooltip('#help', {
 | `hideEvent` | `'mouseleave'` | 觸發隱藏的事件名稱；空字串仍可用 `hide()`、Escape 或外部點擊關閉。 |
 | `showDelay` | `200` | 顯示延遲毫秒。 |
 | `hideDelay` | `100` | 隱藏延遲毫秒。 |
-| `zIndex` | `9900000` | Tooltip 層級。 |
+| `zIndex` | `9900000` | Tooltip 的一般顯示層級。若提示本體或箭頭與其目標內的 ComboBox 清單重疊，提示會暫時顯示在清單下方。兩者分開或任一方收合時恢復原層級，設定值不變。 |
 | `theme` | `'inherit'` | 相容用 theme metadata；實際配色由外部 Theme CSS 決定。 |
 
 Markup 可使用 `position`、`valign`、`content`、`trackMouse`、`deltaX`、`deltaY`、`showEvent`、`hideEvent`、`showDelay`、`hideDelay`，也可使用對應的 `data-*` 屬性。

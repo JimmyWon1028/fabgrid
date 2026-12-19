@@ -5,7 +5,7 @@
 SplitButton 分成主區域與右側箭頭區：
 
 - 主區域 click 只執行 `onClick`，不開啟 Menu。
-- 箭頭區 click 或停留 `duration` 毫秒後開啟 Menu。
+- 箭頭區停留 `duration` 毫秒會展開 Menu。點擊箭頭預設切換 Menu，可設 `arrowClickAction: 'main'` 執行主動作。
 
 ## 建立 SplitButton
 
@@ -44,11 +44,12 @@ icon 預設位於文字左側，並一律使用 `iconCls: 'icon-xxx'`。主操�
 | --- | --- | --- |
 | `menu` | `null` | 必填；Menu selector、DOM element 或既有 `fabui.Menu`。 |
 | `menuOptions` | `null` | 由內部 MenuButton 建立 Menu 時使用的 options。 |
-| `plain` | `true` | 預設使用透明 Button 外觀。 |
+| `plain` | `true` | 預設使用透明 Button 外觀。水平排列的 small plain 按鈕有 16px 箭頭區，含分隔線，自動寬度比同內容的 Button 多 14px。 |
 | `menuAlign` | `'left'` | Top-level Menu 對齊 SplitButton 的左側或右側。 |
 | `duration` | `100` | 箭頭 hover 後顯示 Menu 的延遲毫秒。 |
-| `onClick` | `null` | 主區域 click callback，簽名為 `(sender, args)`。 |
-| `onArrowClick` | `null` | 箭頭區 click callback；回傳 `false` 可取消切換 Menu。 |
+| `arrowClickAction` | `'menu'` | `'menu'` 切換選單，`'main'` 執行主動作。兩者都保留懸停展開和 ArrowDown。 |
+| `onClick` | `null` | 主動作 callback，簽名為 `(sender, args)`。 |
+| `onArrowClick` | `null` | 箭頭區 click callback；回傳 `false` 可取消這次箭頭動作。 |
 | `onShow` / `onHide` | `null` | Menu 顯示／隱藏 callback。 |
 | `onMenuClick` | `null` | Menu leaf item callback；item 位於 `args.item`。 |
 
@@ -92,6 +93,19 @@ Markup 可使用安全的 EasyUI 風格 `data-options`：
 ## Events
 
 `on()` 支援 `click`、`arrowclick`、`show`、`hide`、`menuclick`。Event args 包含 `splitButton`、`menuButton`、`button`、`menu`；Menu item 點擊另包含 `item` 與 `originalEvent`。
+
+### 點擊箭頭執行主動作
+
+```js
+const action = new fabui.SplitButton('#editButton', {
+  menu: '#editMenu',
+  arrowClickAction: 'main',
+  onClick() { console.log('編輯'); },
+  onMenuClick(sender, args) { console.log(args.item.text); }
+});
+```
+
+也可在建立元件前宣告 `data-options="menu:'#editMenu',arrowClickAction:'main'"`。箭頭點擊會取消等待中的懸停計時，先通知 `arrowclick`。未取消時，若選單已開啟會先收合並通知 `hide`，再沿用同一次原始事件通知一次 `click`。選擇選單項目時只走 `menuclick`，不執行主動作。
 
 ## Keyboard 與 popup lifecycle
 

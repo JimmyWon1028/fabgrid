@@ -35,6 +35,12 @@ function toNumber(value, fallback) {
   return isFinite(value) ? value : fallback;
 }
 
+function windowPercent(value) {
+  if (typeof value !== 'string' || !/^\s*(?:\d+(?:\.\d+)?|\.\d+)%\s*$/.test(value)) return null;
+  var percent = parseFloat(value);
+  return isFinite(percent) ? percent : null;
+}
+
 function clamp(value, minimum, maximum) {
   return Math.max(minimum, Math.min(maximum, value));
 }
@@ -165,6 +171,65 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     return 'en';
   }
 
+  //2026.12.16 by codex, Track only open frames in the same order as their stacking levels.
+  var openFrames = [];
+  var trackingFocus = false;
+
+  function syncModalKeyboard() {
+    var needed = openFrames.some(function(item) { return item.options.modal; });
+    if (trackingFocus === needed) return;
+    trackingFocus = needed;
+    if (needed) document.addEventListener('keydown', cycleModalFocus);
+    else document.removeEventListener('keydown', cycleModalFocus);
+  }
+
+  function canFocus(node) {
+    return node && node !== document.body && node.isConnected && typeof node.focus === 'function' &&
+      !node.matches(':disabled') && !node.closest('[hidden],[inert],[aria-disabled="true"]') &&
+      node.getClientRects().length && getComputedStyle(node).visibility === 'visible';
+  }
+
+  function cycleModalFocus(event) {
+    if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+    var top = openFrames[openFrames.length - 1];
+    if (!top || !top.options.modal || top.options.minimized) return;
+    var frame = top.windowElement;
+    if (!frame.contains(event.target) && event.target !== document.body) return;
+    var items = Array.from(frame.querySelectorAll(
+      'a[href],button,input,textarea,select,iframe,summary,[tabindex],[contenteditable="true"]'
+    )).filter(function(node) {
+      return node.tabIndex >= 0 && canFocus(node);
+    });
+    items.sort(function(a, b) { return (a.tabIndex || Infinity) - (b.tabIndex || Infinity); });
+    var index = items.indexOf(document.activeElement);
+    if (index >= 0 && (event.shiftKey ? index > 0 : index < items.length - 1)) return;
+    event.preventDefault();
+    (items[event.shiftKey ? items.length - 1 : 0] || frame).focus({ preventScroll: true });
+  }
+
+  function leaveFrame(win) {
+    var index = openFrames.indexOf(win);
+    if (index < 0) return null;
+    var target = win._returnFocus;
+    win._returnFocus = null;
+    openFrames.splice(index, 1);
+    syncModalKeyboard();
+    //2026.12.16 by codex, Allow a child to outlive the dialog which opened it.
+    openFrames.forEach(function(child) {
+      if (child._returnFocus && win.windowElement.contains(child._returnFocus)) child._returnFocus = target;
+    });
+    if (index !== openFrames.length || !target) return null;
+    var previous = openFrames[index - 1];
+    return function() {
+      if (previous !== openFrames[openFrames.length - 1] || !canFocus(target)) return;
+      if (previous && previous.options.modal && !previous.windowElement.contains(target)) return;
+      var active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement &&
+          !win.windowElement.contains(active)) return;
+      target.focus({ preventScroll: true });
+    };
+  }
+
   function FabWindow(element, options) {
     var host = resolveWindowElement(element);
     var initiallyCollapsed;
@@ -180,20 +245,32 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this._interaction = null;
     this._animationStartTimer = null;
     this._animationEndTimer = null;
+    this._pendingRect = null;
     this._normalRect = null;
     this._minimizedRestoreRect = null;
     this._minimizeTargetActive = false;
     this._resizeProxy = null;
     this._onMinimizedViewportResize = null;
+    this._widthPercent = null;
+    this._heightPercent = null;
+    this._autoHeight = false;
+    this._heightObserver = null;
+    this._heightFrame = null;
+    this._onBoundsResize = null;
+    this._boundsObserver = null;
     this._originalParent = host.parentNode;
     this._originalNextSibling = host.nextSibling;
     this._originalStyle = host.getAttribute('style');
+    this._originalHidden = host.getAttribute('hidden');
     this._originalClass = host.getAttribute('class');
     this._originalTitle = host.getAttribute('title');
     this._themeSource = this._originalParent && this._originalParent.nodeType === 1 ?
       this._originalParent :
       document.body;
     this.options = assignWindowOptions({}, FabWindow.defaults, this._readElementOptions(), options || {});
+    if (this.options.restoreFocus == null) this.options.restoreFocus = Boolean(this.options.modal);
+    this._centerX = this.options.left == null;
+    this._centerY = this.options.top == null;
     this.options.locale = normalizeLocale(this.options.locale);
     initiallyCollapsed = this.options.collapsed === true;
     initiallyMaximized = this.options.maximized === true;
@@ -210,10 +287,12 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this.setLocale(this.options.locale, this.options.messages);
     this.setTheme(this.options.theme);
     this.resize(this.options.width, this.options.height, true);
-    if (this.options.left == null || this.options.top == null) {
-      this.center(true);
-    } else {
-      this.move({ left: this.options.left, top: this.options.top }, true);
+    if (!this._tracksBounds()) {
+      if (this.options.left == null || this.options.top == null) {
+        this.center(true);
+      } else {
+        this.move({ left: this.options.left, top: this.options.top }, true);
+      }
     }
     if (this.options.closed) {
       this._setVisible(false);
@@ -235,8 +314,8 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     var width = parseFloat(host.style.width);
     var height = parseFloat(host.style.height);
     if (title) options.title = title;
-    if (isFinite(width)) options.width = width;
-    if (isFinite(height)) options.height = height;
+    if (isFinite(width)) options.width = windowPercent(host.style.width) == null ? width : host.style.width;
+    if (isFinite(height)) options.height = windowPercent(host.style.height) == null ? height : host.style.height;
     return options;
   };
 
@@ -270,7 +349,14 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     container.appendChild(wrapper);
     this.hostElement.classList.add('fui-window-body');
     this.hostElement.removeAttribute('title');
-    this.hostElement.style.display = '';
+    //2026.12.18 by codex, Preserve custom flex and grid containers while revealing initially hidden hosts.
+    if (this.options.customBody === true) wrapper.classList.add('fui-window-custom-body');
+    if (this.options.customBody !== true || this.hostElement.style.display === 'none') {
+      this.hostElement.style.display = '';
+    }
+    //2026.12.16 by codex, The frame owns the requested width. Stretch the body inside its border and padding.
+    if (isFinite(parseFloat(this.hostElement.style.width))) this.hostElement.style.width = '';
+    if (windowPercent(this.hostElement.style.height) != null) this.hostElement.style.height = '';
     this.windowElement = wrapper;
     this.maskElement = mask;
     this.headerElement = header;
@@ -295,6 +381,20 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this.windowElement.setAttribute('aria-modal', this.options.modal === true ? 'true' : 'false');
     this.headerElement.hidden = this.options.noheader === true;
     this.setIcon(this.options.iconCls);
+  };
+
+  //2026.12.18 by codex, An author display declaration can override the browser's hidden rule.
+  FabWindow.prototype._hideBody = function(hidden) {
+    var body = this.hostElement;
+    if (this.options.customBody === true && hidden !== body.hidden) {
+      if (hidden) {
+        this._bodyDisplay = body.style.display;
+        body.style.display = 'none';
+      } else {
+        body.style.display = this._bodyDisplay || '';
+      }
+    }
+    body.hidden = hidden;
   };
 
   FabWindow.prototype._createTool = function(type, enabled, handler) {
@@ -351,8 +451,21 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
 
   FabWindow.prototype._renderFooter = function() {
     var footer = this.options.footer;
+    var regular = this.options.border === true;
     this.footerElement.textContent = '';
     if (footer && footer.nodeType === 1) {
+      //2026.12.17 by codex, Keep declarative dialogs and composite buttons out of regular Window action rows.
+      if (footer.tagName === 'DIV' && !footer.id && !footer.className &&
+        (!regular || !this.hostElement.matches('.fabui-dialog, .easyui-dialog, [data-fabui~="dialog" i]')) &&
+        footer.attributes.length === (footer.hasAttribute('style') ? 1 : 0) && footer.childElementCount &&
+        Array.prototype.every.call(footer.childNodes, function(child) {
+          return child.nodeType === 3 ? !child.textContent.trim() :
+            child.nodeType === 1 && child.classList.contains('fui-button') &&
+            (!regular || !child.classList.contains('fui-menu-button'));
+        })) {
+        footer.setAttribute('data-fui-window-actions', '');
+        this._actionRow = footer;
+      }
       this.footerElement.appendChild(footer);
     } else if (footer != null && footer !== '') {
       this.footerElement.textContent = String(footer);
@@ -361,6 +474,8 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
   };
 
   FabWindow.prototype._renderResizeHandles = function() {
+    //2026.12.18 by codex, Keep disabled resize handles out of cursor and pointer hit testing.
+    if (this.options.resizable === false) return;
     var self = this;
     ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'].forEach(function(direction) {
       var handle = document.createElement('div');
@@ -475,6 +590,8 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     dy = event.clientY - state.startY;
     if (state.type === 'move') {
       rect = assignWindowOptions({}, state.rect);
+      if (dx) this._centerX = false;
+      if (dy) this._centerY = false;
       rect.left += dx;
       rect.top += dy;
       rect = this._normalizeRect(rect);
@@ -506,6 +623,20 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     if (state.type === 'move') {
       this._fire('Move', { left: rect.left, top: rect.top });
     } else if (!cancelled) {
+      if (rect.width !== state.rect.width) {
+        this._widthPercent = null;
+        this._centerX = false;
+      }
+      if (rect.height !== state.rect.height) {
+        this._heightPercent = null;
+        this._setAutoHeight(false);
+        this._centerY = false;
+      }
+      if (this._autoHeight) {
+        this._cancelAutoResize();
+        rect = this._resolvePercentRect(rect);
+      }
+      this._syncBoundsListener();
       this._applyRect(rect);
       this._fire('Resize', { width: rect.width, height: rect.height });
     }
@@ -519,13 +650,140 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     };
   };
 
-  FabWindow.prototype._normalizeRect = function(rect) {
+  FabWindow.prototype._hasPercentSize = function() {
+    return this._widthPercent != null || this._heightPercent != null;
+  };
+
+  FabWindow.prototype._tracksBounds = function() {
+    return this.options.maximized || this._hasPercentSize() || this._autoHeight === true;
+  };
+
+  FabWindow.prototype._usesAutoHeight = function() {
+    return this._autoHeight && !this.options.maximized && !this.options.minimized && !this.options.collapsed;
+  };
+
+  FabWindow.prototype._setAutoHeight = function(enabled) {
+    if (enabled === Boolean(this._autoHeight)) return;
+    this._autoHeight = enabled;
+    if (enabled) this.hostElement.style.height = '';
+    else this._syncAutoHeight();
+  };
+
+  //2026.12.18 by codex, Use the flex frame's intrinsic border box, including fractional header and footer sizes.
+  FabWindow.prototype._fitAutoHeight = function(rect, bounds) {
+    var frame = this.windowElement;
+    var style = frame.style;
+    style.width = Math.round(rect.width) + 'px';
+    style.minHeight = Math.min(bounds.height, Math.max(48, this.options.minHeight)) + 'px';
+    style.maxHeight = bounds.height + 'px';
+    style.height = 'auto';
+    rect.height = frame.getBoundingClientRect().height || rect.height;
+    rect.top = this._autoTop(rect.top, rect.height, bounds.height);
+  };
+
+  FabWindow.prototype._autoTop = function(top, height, available) {
+    var space = Math.max(0, available - height);
+    return this._centerY ? space / 2 : Math.min(top, space);
+  };
+
+  //2026.12.18 by codex, Let resize handlers update content outside the observer delivery cycle.
+  FabWindow.prototype._queueAutoResize = function() {
+    var self = this;
+    if (this._heightFrame != null) return;
+    this._heightFrame = requestAnimationFrame(function() {
+      self._heightFrame = null;
+      self._fire('Resize', { width: self.options.width, height: self.options.height });
+    });
+  };
+
+  FabWindow.prototype._cancelAutoResize = function() {
+    if (this._heightFrame != null) cancelAnimationFrame(this._heightFrame);
+    this._heightFrame = null;
+  };
+
+  //2026.12.18 by codex, Observe only the finished box. Content changes never write a new height back into it.
+  FabWindow.prototype._syncAutoHeight = function() {
+    var self = this;
+    var frame = this.windowElement;
+    var active = this._usesAutoHeight() && !this._destroyed && !this.options.closed;
+    if (!active) {
+      this._cancelAutoResize();
+      if (this._heightObserver) this._heightObserver.disconnect();
+      this._heightObserver = null;
+      if (frame.classList.contains('fui-window-auto-height')) {
+        frame.classList.remove('fui-window-auto-height');
+        frame.style.minHeight = '';
+        frame.style.maxHeight = '';
+        if (frame.style.height === 'auto' && !this.options.collapsed) frame.style.height = this.options.height + 'px';
+      }
+      return;
+    }
+    frame.classList.add('fui-window-auto-height');
+    if (this._heightObserver || typeof ResizeObserver !== 'function') return;
+    this._heightObserver = new ResizeObserver(function(entries) {
+      if (self._destroyed || self.options.closed || !self._usesAutoHeight() ||
+        frame.classList.contains('fui-window-transitioning')) return;
+      var box = entries[0].borderBoxSize;
+      var height = box && box[0] ? box[0].blockSize : frame.getBoundingClientRect().height;
+      if (!height || height === self.options.height) return;
+      self.options.height = height;
+      self.options.top = self._autoTop(self.options.top, height, self._getBounds().height);
+      frame.style.top = Math.round(self.options.top) + 'px';
+      self._queueAutoResize();
+    });
+    this._heightObserver.observe(frame, { box: 'border-box' });
+  };
+
+  //2026.12.16 by codex, Retain ratios separately so options, callbacks and drag geometry stay in pixels.
+  FabWindow.prototype._resolvePercentRect = function(rect) {
+    var bounds = this._getBounds();
+    if (this.options.maximized) return assignWindowOptions({ left: 0, top: 0 }, bounds);
+    if (this._widthPercent != null) rect.width = Math.round(bounds.width * this._widthPercent / 100);
+    if (this._heightPercent != null) rect.height = Math.round(bounds.height * this._heightPercent / 100);
+    rect = this._normalizeRect(rect, bounds);
+    if (this._centerX) rect.left = Math.max(0, (bounds.width - rect.width) / 2);
+    if (this._usesAutoHeight() && !this.options.closed) this._fitAutoHeight(rect, bounds);
+    else if (this._centerY) rect.top = Math.max(0, (bounds.height - rect.height) / 2);
+    return rect;
+  };
+
+  FabWindow.prototype._syncBoundsListener = function() {
+    var self = this;
+    if (this._autoHeight) this._syncAutoHeight();
+    if (this._destroyed || this.options.closed || this.options.minimized || !this._tracksBounds()) {
+      if (this._boundsObserver) this._boundsObserver.disconnect();
+      else if (this._onBoundsResize) window.removeEventListener('resize', this._onBoundsResize);
+      this._boundsObserver = null;
+      this._onBoundsResize = null;
+      return;
+    }
+    if (this._onBoundsResize) return;
+    this._onBoundsResize = function() {
+      if (self._destroyed || self.options.closed || self.options.minimized || self._interaction) return;
+      var current = self._pendingRect || self._getRect();
+      var rect = self._resolvePercentRect(assignWindowOptions({}, current));
+      var changed = rect.width !== current.width || rect.height !== current.height;
+      if (!changed && rect.left === current.left && rect.top === current.top) return;
+      if (self._pendingRect) assignWindowOptions(self._pendingRect, rect);
+      self._applyRect(rect);
+      if (changed && self._usesAutoHeight()) self._queueAutoResize();
+      else if (changed) self._fire('Resize', { width: rect.width, height: rect.height });
+    };
+    if (this.options.inline && typeof ResizeObserver === 'function') {
+      this._boundsObserver = new ResizeObserver(this._onBoundsResize);
+      this._boundsObserver.observe(this.windowElement.parentElement);
+    } else {
+      window.addEventListener('resize', this._onBoundsResize);
+    }
+  };
+
+  FabWindow.prototype._normalizeRect = function(rect, bounds) {
     if (!this.options.constrain) {
       rect.width = Math.max(this.options.minWidth, rect.width);
       rect.height = Math.max(this.options.minHeight, rect.height);
       return rect;
     }
-    return constrainWindowRect(rect, this._getBounds(), {
+    return constrainWindowRect(rect, bounds || this._getBounds(), {
       width: this.options.minWidth,
       height: this.options.minHeight
     });
@@ -548,7 +806,8 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this.windowElement.style.left = Math.round(rect.left) + 'px';
     this.windowElement.style.top = Math.round(rect.top) + 'px';
     this.windowElement.style.width = Math.round(rect.width) + 'px';
-    this.windowElement.style.height = this.options.collapsed ? 'auto' : Math.round(rect.height) + 'px';
+    this.windowElement.style.height = this.options.collapsed || this._usesAutoHeight() ?
+      'auto' : Math.round(rect.height) + 'px';
   };
 
   FabWindow.prototype._setVisible = function(visible) {
@@ -571,8 +830,15 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     if (this._animationEndTimer != null) clearTimeout(this._animationEndTimer);
     this._animationStartTimer = null;
     this._animationEndTimer = null;
+    //2026.12.16 by codex, Finish a pending restore before another state saves its starting bounds.
+    if (this._pendingRect && !this._destroyed) this._applyRect(this._pendingRect);
+    this._pendingRect = null;
     if (!this.windowElement) return;
+    var transitioning = this.windowElement.classList.contains('fui-window-transitioning');
     this.windowElement.classList.remove('fui-window-transitioning');
+    if (transitioning && this._usesAutoHeight() && !this._destroyed) {
+      this._applyRect(this._resolvePercentRect(this._getRect()));
+    }
     if (removeVisualState !== false) {
       this.windowElement.classList.remove('fui-window-minimized-visual');
     }
@@ -601,21 +867,36 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     }, 16);
   };
 
-  FabWindow.prototype._animateRect = function(rect, complete) {
+  FabWindow.prototype._animateRect = function(rect, complete, startHeight) {
     var self = this;
+    var style = this.windowElement.style;
+    //2026.12.18 by codex, Animate from the previous bounds to the measured pixels before resuming intrinsic sizing.
+    var auto = this._usesAutoHeight() && this._getAnimationDuration() > 0;
+    if (auto) {
+      style.width = this.options.width + 'px';
+      style.height = (startHeight || this.options.height) + 'px';
+      style.minHeight = '';
+    }
     this._animateState(function() {
+      self._pendingRect = null;
       self._applyRect(rect);
-    }, complete);
+      if (auto && self._usesAutoHeight()) style.height = rect.height + 'px';
+    }, function() {
+      if (auto && self._usesAutoHeight()) self._applyRect(self._resolvePercentRect(self._getRect()));
+      if (complete) complete();
+    });
+    if (this._animationStartTimer != null && !this.options.minimized) this._pendingRect = rect;
   };
 
   FabWindow.prototype._getCollapsedHeight = function() {
+    //2026.12.17 by codex, Match the animation target to the thin frame's natural collapsed height.
+    var headerHeight = this.headerElement.hidden ? 0 : this.headerElement.offsetHeight;
+    if (!headerHeight || this.options.border !== 'thin' || this.options.minimized) {
+      return Math.max(38, headerHeight);
+    }
     var style = window.getComputedStyle(this.windowElement);
-    var frameHeight =
-      toNumber(style.paddingTop, 0) +
-      toNumber(style.paddingBottom, 0) +
-      toNumber(style.borderTopWidth, 0) +
-      toNumber(style.borderBottomWidth, 0);
-    return Math.max(38, this.headerElement.hidden ? 0 : this.headerElement.offsetHeight + frameHeight);
+    return headerHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) +
+      parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
   };
 
   FabWindow.prototype._getMinimizedRect = function() {
@@ -691,11 +972,13 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this.windowElement.classList.remove('fui-window-minimized-target');
     this._minimizeTargetActive = false;
     this._unbindMinimizedViewportResize();
-    this.hostElement.hidden = this.options.collapsed;
+    this._syncBoundsListener();
+    this._hideBody(this.options.collapsed);
     this.footerElement.hidden =
       this.options.collapsed ||
       !this.footerElement.childNodes.length;
     if (rect) {
+      if (this._tracksBounds()) rect = this._resolvePercentRect(rect);
       if (animate === false) this._applyRect(rect);
       else this._animateRect(rect);
     }
@@ -728,12 +1011,20 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
 
   FabWindow.prototype.open = function(force) {
     var wasMinimized = this.options.minimized;
+    if (this._destroyed) return this;
     if (!force && !this._fireBefore('Open')) return this;
     this._cancelStateAnimation(true);
+    if (openFrames.indexOf(this) < 0 && this.options.restoreFocus && canFocus(document.activeElement)) {
+      this._returnFocus = document.activeElement;
+    }
     this.options.closed = false;
     this._setVisible(true);
+    this._syncBoundsListener();
+    if (this._tracksBounds() && !wasMinimized) {
+      this._applyRect(this._resolvePercentRect(this._getRect()));
+    }
     this.bringToFront();
-    this.windowElement.focus();
+    this.windowElement.focus({ preventScroll: true });
     if (wasMinimized) this._restoreMinimized(true);
     this._fire('Open');
     return this;
@@ -745,8 +1036,14 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this._cancelStateAnimation(true);
     this._unbindMinimizedViewportResize();
     this.options.closed = true;
+    this._syncBoundsListener();
+    var restore = leaveFrame(this);
     this._setVisible(false);
-    this._fire('Close');
+    try {
+      this._fire('Close');
+    } finally {
+      if (restore) restore();
+    }
     return this;
   };
 
@@ -756,7 +1053,8 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this._cancelStateAnimation(true);
     this._minimizedRestoreRect = this._getRect();
     this.options.minimized = true;
-    this.hostElement.hidden = true;
+    this._syncBoundsListener();
+    this._hideBody(true);
     this.footerElement.hidden = true;
     this.windowElement.classList.add('fui-window-minimized');
     minimizedRect = this._getMinimizedRect();
@@ -774,19 +1072,18 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
   };
 
   FabWindow.prototype.maximize = function() {
-    var bounds;
     if (this.options.minimized) this._restoreMinimized(false);
     if (this.options.maximized) return this;
     this._cancelStateAnimation(true);
     this._normalRect = this._getRect();
-    bounds = this._getBounds();
     this.options.maximized = true;
+    this._syncBoundsListener();
     this.options.collapsed = false;
-    this.hostElement.hidden = false;
+    this._hideBody(false);
     this.footerElement.hidden = !this.footerElement.childNodes.length;
     this.windowElement.classList.add('fui-window-maximized');
     this.windowElement.classList.remove('fui-window-collapsed');
-    this._animateRect({ left: 0, top: 0, width: bounds.width, height: bounds.height });
+    this._animateRect(this._resolvePercentRect({}));
     this._syncToolStates();
     this._fire('Maximize');
     return this;
@@ -802,7 +1099,9 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this._cancelStateAnimation(true);
     normalRect = this._normalRect;
     this.options.maximized = false;
+    this._syncBoundsListener();
     this.windowElement.classList.remove('fui-window-maximized');
+    if (this._tracksBounds()) normalRect = this._resolvePercentRect(normalRect);
     this._animateRect(normalRect);
     this._normalRect = null;
     this._syncToolStates();
@@ -819,7 +1118,8 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     startHeight = this.windowElement.offsetHeight || this.options.height;
     this.windowElement.style.height = Math.round(startHeight) + 'px';
     this.options.collapsed = true;
-    this.hostElement.hidden = true;
+    if (this._autoHeight) this._syncAutoHeight();
+    this._hideBody(true);
     this.footerElement.hidden = true;
     this.windowElement.classList.add('fui-window-collapsed');
     collapsedHeight = this._getCollapsedHeight();
@@ -841,12 +1141,17 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     startHeight = this.windowElement.offsetHeight || this._getCollapsedHeight();
     this.windowElement.style.height = Math.round(startHeight) + 'px';
     this.options.collapsed = false;
-    this.hostElement.hidden = false;
+    this._hideBody(false);
     this.footerElement.hidden = !this.footerElement.childNodes.length;
     this.windowElement.classList.remove('fui-window-collapsed');
-    this._animateState(function() {
-      self.windowElement.style.height = Math.round(self.options.height) + 'px';
-    });
+    if (this._usesAutoHeight()) {
+      this._syncAutoHeight();
+      this._animateRect(this._resolvePercentRect(this._getRect()), null, startHeight);
+    } else {
+      this._animateState(function() {
+        self.windowElement.style.height = Math.round(self.options.height) + 'px';
+      });
+    }
     this._syncToolStates();
     this._fire('Expand');
     return this;
@@ -882,12 +1187,20 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     this.options.zIndex = zIndex + 1;
     this.maskElement.style.zIndex = zIndex;
     this.windowElement.style.zIndex = zIndex + 1;
+    if (!this._destroyed && !this.options.closed) {
+      var index = openFrames.indexOf(this);
+      if (index >= 0) openFrames.splice(index, 1);
+      openFrames.push(this);
+      syncModalKeyboard();
+    }
     return this;
   };
 
-  FabWindow.prototype.move = function(position, silent) {
+  FabWindow.prototype.move = function(position, silent, centered) {
     var rect = this._getRect();
     position = position || {};
+    if (position.left != null) this._centerX = centered === true;
+    if (position.top != null) this._centerY = centered === true;
     rect.left = toNumber(position.left, rect.left);
     rect.top = toNumber(position.top, rect.top);
     rect = this._normalizeRect(rect);
@@ -898,26 +1211,33 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
 
   FabWindow.prototype.resize = function(width, height, silent) {
     var rect = this._getRect();
+    if (this._autoHeight) this._cancelAutoResize();
     if (width && typeof width === 'object') {
       height = width.height;
       width = width.width;
     }
-    rect.width = Math.max(this.options.minWidth, toNumber(width, rect.width));
-    rect.height = Math.max(this.options.minHeight, toNumber(height, rect.height));
-    rect = this._normalizeRect(rect);
+    if (width !== undefined) this._widthPercent = windowPercent(width);
+    if (height !== undefined) {
+      this._heightPercent = windowPercent(height);
+      this._setAutoHeight(height === 'auto');
+    }
+    rect.width = toNumber(width, rect.width);
+    rect.height = toNumber(height, rect.height);
+    rect = this._tracksBounds() ? this._resolvePercentRect(rect) : this._normalizeRect(rect);
     this._applyRect(rect);
+    this._syncBoundsListener();
     if (!silent) this._fire('Resize', { width: rect.width, height: rect.height });
     return this;
   };
 
   FabWindow.prototype.hcenter = function(silent) {
     var bounds = this._getBounds();
-    return this.move({ left: Math.max(0, (bounds.width - this.options.width) / 2) }, silent);
+    return this.move({ left: Math.max(0, (bounds.width - this.options.width) / 2) }, silent, true);
   };
 
   FabWindow.prototype.vcenter = function(silent) {
     var bounds = this._getBounds();
-    return this.move({ top: Math.max(0, (bounds.height - this.options.height) / 2) }, silent);
+    return this.move({ top: Math.max(0, (bounds.height - this.options.height) / 2) }, silent, true);
   };
 
   FabWindow.prototype.center = function(silent) {
@@ -925,7 +1245,7 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     return this.move({
       left: Math.max(0, (bounds.width - this.options.width) / 2),
       top: Math.max(0, (bounds.height - this.options.height) / 2)
-    }, silent);
+    }, silent, true);
   };
 
   FabWindow.prototype.setTitle = function(title) {
@@ -1007,7 +1327,10 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
 
   FabWindow.prototype.destroy = function(force) {
     if (this._destroyed || (!force && !this._fireBefore('Destroy'))) return;
+    var restore = leaveFrame(this);
     this._destroyed = true;
+    if (this._actionRow) this._actionRow.removeAttribute('data-fui-window-actions');
+    this._syncBoundsListener();
     this._cancelStateAnimation(true);
     this._unbindDocumentInteraction();
     this._removeResizeProxy();
@@ -1018,16 +1341,24 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     unregisterControl(this.hostElement, this);
     unregisterControl(this.windowElement, this);
     delete this.hostElement.__fabuiWindow;
+    if (this.options.customBody === true || this._autoHeight) {
+      restoreWindowAttribute(this.hostElement, 'hidden', this._originalHidden);
+    }
     restoreWindowAttribute(this.hostElement, 'class', this._originalClass);
     restoreWindowAttribute(this.hostElement, 'style', this._originalStyle);
     restoreWindowAttribute(this.hostElement, 'title', this._originalTitle);
     if (this._originalParent) {
-      this._originalParent.insertBefore(this.hostElement, this._originalNextSibling);
+      var sibling = this._originalNextSibling;
+      this._originalParent.insertBefore(this.hostElement, sibling && sibling.parentNode === this._originalParent ? sibling : null);
     }
     if (this.maskElement.parentNode) this.maskElement.parentNode.removeChild(this.maskElement);
     if (this.windowElement.parentNode) this.windowElement.parentNode.removeChild(this.windowElement);
-    this._fire('Destroy');
-    this._listeners = {};
+    try {
+      this._fire('Destroy');
+    } finally {
+      this._listeners = {};
+      if (restore) restore();
+    }
   };
 
   FabWindow.prototype.dispose = FabWindow.prototype.destroy;
@@ -1036,6 +1367,7 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     title: 'New Window',
     width: 600,
     height: 400,
+    customBody: false,
     left: null,
     top: null,
     minWidth: 200,
@@ -1045,6 +1377,7 @@ export function createWindowFactory(Control, registerControl, unregisterControl)
     resizable: true,
     shadow: true,
     modal: false,
+    restoreFocus: null,
     border: true,
     inline: false,
     fixed: false,

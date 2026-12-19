@@ -224,6 +224,7 @@ export function createButtonFactory(Control, registerControl, unregisterControl)
   FabButton.prototype._render = function() {
     var host = this.hostElement;
     var hasText = this.options.text != null && String(this.options.text) !== '';
+    host.classList.toggle('fui-button-custom-style', this.options.customStyle === true);
     host.classList.toggle('fui-button-plain', this.options.plain === true);
     host.classList.toggle('fui-button-outline', this.options.outline === true);
     host.classList.toggle('fui-button-selected', this.options.selected === true);
@@ -299,6 +300,7 @@ export function createButtonFactory(Control, registerControl, unregisterControl)
       this.hostElement.style.width = buttonSizeValue(this.options.width);
       this.hostElement.style.height = buttonSizeValue(this.options.height);
     }
+    this.hostElement.classList.toggle('fui-button-has-height', Boolean(this.hostElement.style.height));
     if (!silent) {
       this._fire('Resize', {
         width: this.options.width,
@@ -410,6 +412,7 @@ export function createButtonFactory(Control, registerControl, unregisterControl)
     toggle: false,
     selected: false,
     group: null,
+    customStyle: false,
     plain: false,
     outline: false,
     text: '',

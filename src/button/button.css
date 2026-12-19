@@ -1,5 +1,9 @@
 :root .fui-button,
-:root .fui-button * {
+:root .fui-button :where(
+  .fui-button-inner,
+  .fui-button-icon,
+  .fui-button-text
+) {
   box-sizing: border-box;
 }
 
@@ -19,17 +23,26 @@
   align-items: stretch;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid var(--fui-button-border);
-  border-radius: 5px;
   outline: 0;
-  background: linear-gradient(to bottom, var(--fui-button-bg-start), var(--fui-button-bg-end));
-  color: var(--fui-button-text);
   cursor: pointer;
-  font: 14px Arial, sans-serif;
   line-height: normal;
   text-align: center;
   text-decoration: none;
   vertical-align: middle;
+}
+
+/* 2026.12.17 by codex, Keep layout and focus common while leaving opted-in decoration to the host. */
+:root .fui-button:where(:not(.fui-button-custom-style)) {
+  border: 1px solid var(--fui-button-border);
+  border-radius: 5px;
+  background: linear-gradient(to bottom, var(--fui-button-bg-start), var(--fui-button-bg-end));
+  color: var(--fui-button-text);
+  font: 14px Arial, sans-serif;
+}
+
+:root .fui-button-custom-style > .fui-button-inner,
+:root .fui-button-custom-style > .fui-button-inner > .fui-button-text {
+  text-shadow: inherit;
 }
 
 :root .fui-button-inner {
@@ -114,7 +127,17 @@
   line-height: 24px;
 }
 
-:root .fui-button:not(.fui-button-disabled):hover {
+/*2026.12.18 by codex, Let the inner flex box stretch to the specified height even below the default minimum. */
+:root .fui-button-has-height > .fui-button-inner {
+  min-height: 0;
+}
+
+/*2026.12.18 by codex, Center the line box when a vertical layout shrinks its text row. */
+:root .fui-button-has-height:where(.fui-button-icon-top, .fui-button-icon-bottom) > .fui-button-inner > .fui-button-text {
+  align-content: unsafe center;
+}
+
+:root .fui-button:where(:not(.fui-button-custom-style)):not(.fui-button-disabled):hover {
   border-color: var(--fui-button-border-hover);
   background: var(--fui-button-bg-hover);
   color: var(--fui-button-text-hover);
@@ -125,18 +148,29 @@
   outline-offset: 1px;
 }
 
-:root .fui-button-plain {
+:root .fui-button-plain:where(:not(.fui-button-custom-style)) {
   border-color: transparent;
   background: transparent;
 }
 
-:root .fui-button-outline {
+/*2026.12.15 by codex, Reserve the hover border with padding on small horizontal plain buttons. */
+:root .fui-button-plain:where(.fui-button-size-small:is(.fui-button-icon-left, .fui-button-icon-right):not(:hover, .fui-button-outline, .fui-button-selected, .fui-menu-button-open, .fui-button-custom-style)) {
+  border-width: 0;
+  padding: 1px;
+}
+
+:root .fui-button-plain:where(.fui-button-size-small:is(.fui-button-icon-left, .fui-button-icon-right)) > .fui-button-inner,
+:root .fui-button:where(.fui-button-size-small:is(.fui-button-icon-left, .fui-button-icon-right):not(.fui-menu-button, .fui-split-button)) > .fui-button-inner {
+  gap: 4px;
+}
+
+:root .fui-button-outline:where(:not(.fui-button-custom-style)) {
   border-color: var(--fui-button-border-hover);
   background: transparent;
 }
 
-:root .fui-button-selected,
-:root .fui-button-selected:not(.fui-button-disabled):hover {
+:root .fui-button-selected:where(:not(.fui-button-custom-style)),
+:root .fui-button-selected:where(:not(.fui-button-custom-style)):not(.fui-button-disabled):hover {
   border-color: var(--fui-button-border);
   background: var(--fui-button-bg-selected);
   color: var(--fui-button-text-hover);

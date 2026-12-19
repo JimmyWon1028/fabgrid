@@ -1,5 +1,16 @@
 :root .fui-propertygrid,
-:root .fui-propertygrid * {
+:root .fui-propertygrid :where(
+  .fui-propertygrid-table,
+  .fui-propertygrid-header,
+  .fui-propertygrid-header-cell,
+  .fui-propertygrid-group,
+  .fui-propertygrid-group-toggle,
+  .fui-propertygrid-group-text,
+  .fui-propertygrid-row,
+  .fui-propertygrid-cell,
+  .fui-propertygrid-editor-source,
+  .fui-propertygrid-boolean-editor
+) {
   box-sizing: border-box;
 }
 
@@ -76,18 +87,18 @@
   color: var(--fui-propertygrid-hover-text);
 }
 
-:root .fui-propertygrid-sorted-asc span::after,
-:root .fui-propertygrid-sorted-desc span::after {
+:root .fui-propertygrid-sorted-asc > span::after,
+:root .fui-propertygrid-sorted-desc > span::after {
   display: inline-block;
   margin-left: 6px;
   font-size: 10px;
 }
 
-:root .fui-propertygrid-sorted-asc span::after {
+:root .fui-propertygrid-sorted-asc > span::after {
   content: "▲";
 }
 
-:root .fui-propertygrid-sorted-desc span::after {
+:root .fui-propertygrid-sorted-desc > span::after {
   content: "▼";
 }
 
@@ -95,7 +106,7 @@
   background: var(--fui-propertygrid-cell-bg);
 }
 
-:root .fui-propertygrid-striped .fui-propertygrid-row:nth-of-type(even) {
+:root .fui-propertygrid-striped > :where(.fui-propertygrid-table) > :where(tbody) > .fui-propertygrid-row:nth-of-type(even) {
   background: color-mix(in srgb, var(--fui-propertygrid-cell-bg) 94%, var(--fui-propertygrid-header-bg));
 }
 
@@ -196,4 +207,16 @@
   :root .fui-propertygrid-group > td {
     border-color: CanvasText;
   }
+}
+
+:root table.fui-propertygrid {
+  display: block;
+}
+
+:root .fui-propertygrid[aria-busy="true"] {
+  cursor: progress;
+}
+
+:root .fui-propertygrid[aria-busy="true"] > .fui-propertygrid-table {
+  opacity: 0.65;
 }

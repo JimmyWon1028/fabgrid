@@ -7,6 +7,7 @@
   --fui-control-text: #000000;
   --fui-control-placeholder: #aaaaaa;
   --fui-control-icon: #404040;
+  --fui-combo-arrow-color: var(--fui-control-icon);
   --fui-control-label-text: #000000;
   --fui-control-disabled-bg: #f5f5f5;
   --fui-control-trigger-bg: #c7ccd1;
@@ -159,6 +160,7 @@
 }
 
 :root .fui-tree {
+  --fui-tree-icons: none;
   --fui-tree-loading: url('./images/loading.svg');
   --fui-tree-hover-bg: #E6E6E6;
   --fui-tree-hover-text: #404040;
@@ -207,42 +209,42 @@
   background-position: center;
 }
 
-:root .fui-tree .fui-tree-node-loading .fui-tree-icon::before {
+:root .fui-tree .fui-tree-node-loading > .fui-tree-icon::before {
   background-image: url('./images/loading.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-indent-line::before {
+:root .fui-tree .fui-tree-item-lines > :where(.fui-tree-node) > .fui-tree-indent-line::before {
   background-image: url('./images/tree-line.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-expander-open::before {
+:root .fui-tree .fui-tree-item-lines > :where(.fui-tree-node) > .fui-tree-expander-open::before {
   background-image: url('./images/tree-line-collapse.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-expander-closed::before {
+:root .fui-tree .fui-tree-item-lines > :where(.fui-tree-node) > .fui-tree-expander-closed::before {
   background-image: url('./images/tree-line-expand.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-expander-empty::before {
+:root .fui-tree .fui-tree-item-lines > :where(.fui-tree-node) > .fui-tree-expander-empty::before {
   background-image: url('./images/tree-line-empty.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-item:last-child > .fui-tree-node > .fui-tree-expander-open::before {
+:root .fui-tree .fui-tree-item.fui-tree-item-lines:last-child > .fui-tree-node > .fui-tree-expander-open::before {
   background-image: url('./images/tree-line-last-collapse.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-item:last-child > .fui-tree-node > .fui-tree-expander-closed::before {
+:root .fui-tree .fui-tree-item.fui-tree-item-lines:last-child > .fui-tree-node > .fui-tree-expander-closed::before {
   background-image: url('./images/tree-line-last-expand.svg');
   background-position: center;
 }
 
-:root .fui-tree.fui-tree-lines .fui-tree-item:last-child > .fui-tree-node > .fui-tree-expander-empty::before {
+:root .fui-tree .fui-tree-item.fui-tree-item-lines:last-child > .fui-tree-node > .fui-tree-expander-empty::before {
   background-image: url('./images/tree-line-last-empty.svg');
   background-position: center;
 }
@@ -259,6 +261,7 @@
   --fui-window-body-bg: #fafafa;
   --fui-window-body-text: #404040;
   --fui-window-footer-bg: #f5f5f5;
+  --fui-window-footer-border: #dedede;
   --fui-window-footer-text: #404040;
   --fui-window-tool-hover: #e6e6e6;
   --fui-window-tool-radius: 0;
@@ -267,174 +270,174 @@
   --fui-window-mask-bg: rgba(238, 238, 238, 0.4);
 }
 
-:root .pagination-first {
+:root :where(.fg-pagination-icon).pagination-first {
   background-image: url('./images/pagination-first.svg');
 }
 
-:root .pagination-prev {
+:root :where(.fg-pagination-icon).pagination-prev {
   background-image: url('./images/pagination-prev.svg');
 }
 
-:root .pagination-next {
+:root :where(.fg-pagination-icon).pagination-next {
   background-image: url('./images/pagination-next.svg');
 }
 
-:root .pagination-last {
+:root :where(.fg-pagination-icon).pagination-last {
   background-image: url('./images/pagination-last.svg');
 }
 
-:root .pagination-load {
+:root :where(.fg-pagination-icon).pagination-load {
   background-image: url('./images/pagination-load.svg');
 }
 
-:root .pagination-loading,
+:root :where(.fg-remote-load-spinner).pagination-loading,
 :root .fui-tabs-loading {
   background-image: url('./images/loading.svg');
 }
 
-.icon-datebox {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-datebox {
   background-image: url('./images/datebox_arrow.svg');
 }
 
-.icon-refwin,
-.icon-window {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-refwin,
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-window {
   background-image: url('./images/refwin.svg');
 }
 
-.icon-export {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-export {
   background-image: url('./images/export.svg');
 }
 
-.icon-import {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-import {
   background-image: url('./images/import.svg');
 }
 
-.icon-excel {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-excel {
   background-image: url('./images/excel.svg');
 }
 
-.icon-add {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-add {
   background-image: url('./images/edit_add.svg');
 }
 
-.icon-edit,
-.icon-pencil {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-edit,
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-pencil {
   background-image: url('./images/pencil.svg');
 }
 
-.icon-remove {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-remove {
   background-image: url('./images/edit_remove.svg');
 }
 
-.icon-save {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-save {
   background-image: url('./images/filesave.svg');
 }
 
-.icon-cut {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-cut {
   background-image: url('./images/cut.svg');
 }
 
-.icon-ok {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-ok {
   background-image: url('./images/ok.svg');
 }
 
-.icon-cancel {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-cancel {
   background-image: url('./images/cancel.svg');
 }
 
-.icon-close {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-close {
   background-image: url('./images/close.svg');
 }
 
-.icon-clear,
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-clear,
 :root .fg-filter-menu-clear .fg-filter-menu-funnel {
   background-image: url('./images/clear.svg');
 }
 
-.icon-check {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-check {
   background-image: url('./images/check.svg');
 }
 
-.icon-fullscreen {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-fullscreen {
   background-image: url('./images/fullscreen.svg');
 }
 
-.icon-projector-screen {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-projector-screen {
   background-image: url('./images/projector-screen.svg');
 }
 
-.icon-search {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-search {
   background-image: url('./images/search.svg');
 }
 
-.icon-print {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-print {
   background-image: url('./images/print.svg');
 }
 
-.icon-reload {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-reload {
   background-image: url('./images/reload.svg');
 }
 
-.icon-help {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-help {
   background-image: url('./images/help.svg');
 }
 
-.icon-back {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-back {
   background-image: url('./images/back.svg');
 }
 
-.icon-undo {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-undo {
   background-image: url('./images/undo.svg');
 }
 
-.icon-redo {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-redo {
   background-image: url('./images/redo.svg');
 }
 
-.icon-row-number {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-row-number {
   background-image: url('./images/row-number.svg');
 }
 
-.icon-filter {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-filter {
   background-image: url('./images/filter.svg');
 }
 
-.icon-lock {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-lock {
   background-image: url('./images/lock.svg');
 }
 
-.icon-man {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-man {
   background-image: url('./images/man.svg');
 }
 
-.icon-mini-add {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-mini-add {
   background-image: url('./images/mini_add.svg');
 }
 
-.icon-mini-edit {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-mini-edit {
   background-image: url('./images/mini_edit.svg');
 }
 
-.icon-mini-refresh {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-mini-refresh {
   background-image: url('./images/mini_refresh.svg');
 }
 
-.icon-more {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-more {
   background-image: url('./images/more.svg');
 }
 
-.icon-no {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-no {
   background-image: url('./images/no.svg');
 }
 
-.icon-sum {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-sum {
   background-image: url('./images/sum.svg');
 }
 
-.icon-tip {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-tip {
   background-image: url('./images/tip.svg');
 }
 
-.icon-blank {
+:where(:root :is([class^="fui-"], [class*=" fui-"], [class^="fg-"], [class*=" fg-"])).icon-blank {
   background-image: url('./images/blank.svg');
 }

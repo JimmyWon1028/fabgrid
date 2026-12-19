@@ -1,0 +1,349 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FabUI declarative controls and modal lifecycle</title>
+<pre id="result">Running</pre>
+<input id="opener"><input id="other">
+<div id="fixture"></div>
+<script type="module">
+  const min = new URLSearchParams(location.search).has('min');
+  const path = min ? '../dist/fabui.min' : '../src/fabui';
+  const root = document.querySelector('#fixture');
+  const result = document.querySelector('#result');
+  const origin = document.querySelector('#opener');
+  const other = document.querySelector('#other');
+  const details = [];
+  const key = (target, key, shiftKey = false) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+  let checks = 0;
+  function check(ok, label) {
+    if (!ok) throw Error(label);
+    checks++;
+  }
+  async function style(href) {
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = href;
+    await new Promise((resolve, reject) => {
+      sheet.onload = resolve;
+      sheet.onerror = reject;
+      document.head.append(sheet);
+    });
+    return sheet;
+  }
+
+  async function parserAndTabs(ui) {
+    const p = ui.Parser;
+    other.className = 'fabui-textbox';
+    let completed = 0;
+    let releases = 0;
+    p.register('custom', (element, options) => {
+      check(options.test[0].value === 'A,B', 'custom nested options');
+      return { dispose() { releases++; } };
+    });
+    root.innerHTML = `
+      <div class="easyui-layout" style="width:720px;height:330px">
+        <div data-options="region:'west',width:180,split:true"></div>
+        <div data-options="region:'center',border:false">
+          <div class="easyui-tabs" data-options="fit:true,draggable:true">
+            <div title="Home" data-options="pinned:true">
+              <div class="easyui-panel" data-options="fit:true">
+                <form data-fabui="form">
+                  <input class="easyui-textbox" name="text" value="unchanged">
+                  <input data-fabui="numberbox">
+                  <input class="fabui-editbox">
+                  <input class="easyui-combobox" data-options="data:[{text:'A',value:'a'}]">
+                  <input class="easyui-datebox">
+                  <input class="easyui-datetimebox">
+                  <input class="easyui-switchbutton" checked>
+                </form>
+              </div>
+            </div>
+            <div title="Two"><input class="fabui-textbox" id="live"></div>
+            <div title="Three">Three</div>
+            <div title="Four">Four</div>
+          </div>
+        </div>
+      </div>
+      <div class="easyui-dialog" data-options="closed:true,modal:true"><input class="fabui-textbox"></div>
+      <a class="easyui-linkbutton easyui-tooltip" title="Tip">Button</a>
+      <a class="easyui-menubutton" data-options="menu:'#menu1'">Menu</a>
+      <a class="easyui-splitbutton" data-options="menu:'#menu2'">Split</a>
+      <div class="easyui-menu" id="menu1"><div>A</div></div>
+      <div class="fabui-menu" id="menu2"><div>B</div></div>
+      <div data-fabui="custom" data-options="test:[{value:'A,B'}]"></div>`;
+    const settings = { easyui: true, onComplete: () => completed++ };
+    const initial = p.parse(root, settings);
+    check(!initial.errors.length, initial.errors.map(x => x.name + ' ' + x.error.stack).join('; '));
+    const created = name => initial.created.find(x => x.name === name)?.control;
+    for (const name of ['layout','tabs','panel','form','textbox','editbox','numberbox','combobox','datebox',
+      'datetimebox','switchbutton','window','button','tooltip','menubutton','splitbutton','menu','custom']) {
+      check(created(name), 'missing ' + name);
+    }
+    const tabs = created('tabs');
+    const frame = created('window');
+    const second = p.parse(root, settings);
+    check(!second.created.length && !second.errors.length && completed === 2, 'repeat parse');
+    check(!ui.EditBox.getControl(other), 'scoped parse');
+    check(tabs.hostElement.offsetWidth > 450 && tabs.hostElement.offsetHeight > 200 &&
+      created('textbox').textbox().offsetHeight > 0, 'nested sizing ' + tabs.hostElement.offsetWidth + 'x' + tabs.hostElement.offsetHeight);
+    check(created('layout').panel('west').panel().offsetWidth === 175, 'legacy split');
+    check(created('datetimebox').getEditorType() === 'datetime', 'editor type');
+    const input = root.querySelector('#live');
+    const control = ui.EditBox.getControl(input);
+    const seen = [];
+    const events = ['Select','Unselect','BeforeClose','Close','Reorder','Add','Update','Load'];
+    tabs.setOptions(Object.fromEntries(events.map(name => ['on' + name, (...args) => seen.push([name,...args])])));
+    const panel = tabs.select(1);
+    const heads = () => Array.from(tabs.hostElement.querySelectorAll('.fui-tabs-tab'));
+    control.setValue('edited');
+    let clicks = 0;
+    panel.addEventListener('click', () => clicks++);
+    check(!tabs.moveTab(0, 1) && !tabs.moveTab(panel, 0) && !tabs.moveTab(1, 4), 'pinned / invalid');
+    check(tabs.moveTab(panel, 3) && tabs.getSelected() === panel && tabs.getTab(3) === panel, 'move right');
+    check(tabs.moveTab('Two', 1) && tabs.getTabIndex(panel) === 1, 'move left');
+    check(!heads()[0].querySelector('.fui-tabs-title').draggable, 'pinned handle');
+    const drag = (from, to) => {
+      const source = heads()[from].querySelector('.fui-tabs-title');
+      const target = heads()[to];
+      const transfer = new DataTransfer();
+      for (const type of ['dragstart','dragover','drop','dragend']) {
+        (type === 'dragstart' || type === 'dragend' ? source : target).dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      }
+    };
+    drag(1, 0);
+    check(tabs.getTabIndex(panel) === 1, 'drag respects pin');
+    drag(1, 2);
+    check(tabs.getTabIndex(panel) === 2, 'drag moves');
+    check(seen.filter(e => e[0] === 'Reorder').map(e => e.slice(2,4).join('-')).join() === '1-3,3-1,1-2', 'reorder events');
+    tabs.hideTab(panel);
+    check(!tabs.isTabVisible(panel) && heads()[2].offsetWidth === 0 && panel.hidden &&
+      tabs.getSelected() === tabs.getTab(3) && !tabs.select(panel), 'hide active');
+    key(heads()[3], 'ArrowLeft');
+    check(tabs.getSelected() === tabs.getTab(1), 'keyboard skips hidden');
+    tabs.showTab(panel).select(panel);
+    panel.click();
+    check(clicks === 1 && ui.EditBox.getControl(input) === control && control.getValue() === 'edited', 'identity');
+    check(!seen.some(e => ['Load','Close'].includes(e[0])), 'no load/close');
+    tabs.disableTab(3).hideTab(3).showTab(3);
+    check(tabs.getTabOptions(3).disabled && tabs.isTabVisible(3), 'visibility independent');
+    tabs.enableTab(3);
+    const extra = tabs.add({title:'Added'});
+    tabs.update(extra, { title:'Renamed' });
+    check(seen.slice(-2).map(e => e[0]).join() === 'Add,Update', 'add/update');
+    seen.length = 0;
+    tabs.close(extra);
+    check(seen.map(e => e[0]).join() === 'BeforeClose,Unselect,Select,Close', 'close fallback events');
+    const url = URL.createObjectURL(new Blob(['<input value="loaded">'], { type: 'text/html' }));
+    const loaded = new Promise(resolve => tabs.on('load', resolve));
+    const remote = tabs.add({ title:'Remote', href:url });
+    await loaded;
+    URL.revokeObjectURL(url);
+    const field = remote.firstChild;
+    field.value = 'after load';
+    tabs.hideTab(remote).showTab(remote).select(remote);
+    tabs.moveTab(remote, 1);
+    check(remote.firstChild === field && field.value === 'after load' &&
+      seen.filter(e => e[0] === 'Load').length === 1, 'cached remote content');
+    tabs.setOptions({ onBeforeClose: () => false });
+    check(!tabs.close(remote) && tabs.getSelected() === remote, 'close veto');
+    root.insertAdjacentHTML('beforeend', '<input data-fabui="textbox"><div data-fabui="bogus"></div>');
+    let errors = 0;
+    const dynamic = p.parse(root, { easyui:true, onError: () => errors++ });
+    check(errors === 1 && dynamic.created.length === 1 && dynamic.errors[0].name === 'bogus', 'dynamic and errors');
+    check(p.dispose(root) === initial.created.length + 1 && releases === 1 && !frame.window().isConnected &&
+      !ui.EditBox.getControl(input) && !p.dispose(root), 'release logical scope');
+    root.innerHTML = '<input class="easyui-textbox"><input data-fabui="textbox">';
+    const manual = new ui.EditBox(root.lastElementChild);
+    check(p.parse(root).created.length === 0 && p.dispose(root) === 0 && manual.textbox().isConnected, 'manual and opt-in');
+    manual.dispose();
+    root.replaceChildren();
+    const html = `<img src="data:," onerror="window.bad=true"><a class="fabui-button" onclick="window.bad=true" data-options="onClick:function(){window.bad=true},plain:true">safe</a>
+      <div class="fabui-tabs"><div title="&lt;img src=x onerror=window.bad=true&gt;">Test</div></div>`;
+    const preview = p.parse(root, { safe:true, html });
+    root.querySelector('a').click();
+    check(!window.bad && !root.querySelector('.fui-tabs-title img,[onclick],[onerror]') && !preview.errors.length, 'preview');
+    p.dispose(root);
+    root.replaceChildren();
+  }
+
+  async function dialogs(ui) {
+    const modal = { modal:true, animate:false, closed:true, maximizable:false };
+    function make(options = {}) {
+      const el = root.appendChild(document.createElement('div'));
+      el.innerHTML = '<input><button>End</button>';
+      return new ui.Window(el, { ...modal, ...options });
+    }
+    const a = make({ minimizable:true, maximizable:true, collapsible:true });
+    const b = make();
+    origin.focus();
+    a.open();
+    const input = a.body().firstChild;
+    input.focus();
+    b.open();
+    b.open();
+    b.window().querySelector('[data-window-tool="close"]').click();
+    check(document.activeElement === input, 'B returns to A');
+    b.open().dispose();
+    check(document.activeElement === input, 'dispose restores A');
+    a.maximize().restore().collapse().expand().minimize().restore().close();
+    check(document.activeElement === origin, 'A returns to origin');
+    a.dispose();
+    const scroll = root.appendChild(document.createElement('div'));
+    scroll.style.cssText = 'height:40px;overflow:auto';
+    scroll.innerHTML = '<input><div style="height:500px"></div>';
+    scroll.firstChild.focus();
+    scroll.scrollTop = 270;
+    const freed = make({ onClose: win => win.dispose() });
+    freed.open().close();
+    check(document.activeElement === scroll.firstChild && scroll.scrollTop === 270, 'scroll and onClose disposal');
+    const explicit = make({ onClose: () => other.focus() });
+    explicit.open().close().destroy();
+    check(document.activeElement === other, 'onClose priority');
+    const disabled = make({ restoreFocus:false });
+    disabled.open().close().destroy();
+    check(document.activeElement !== other, 'opt out');
+    const w = make();
+    for (const mode of ['disabled','hidden','remove']) {
+      const source = root.appendChild(document.createElement('input'));
+      source.focus();
+      w.open();
+      if (mode === 'remove') source.remove();
+      else source[mode] = true;
+      w.close();
+      check(document.activeElement !== source, 'skip ' + mode);
+    }
+    origin.focus();
+    const upper = make();
+    w.open();
+    w.body().firstChild.focus();
+    upper.open();
+    const last = upper.body().lastChild;
+    last.focus();
+    w.destroy();
+    check(document.activeElement === last, 'no steal');
+    key(last, 'Tab');
+    const first = upper.window().querySelector('[data-window-tool="close"]');
+    check(document.activeElement === first, 'tab wraps');
+    key(first, 'Tab', true);
+    check(document.activeElement === last, 'shift-tab wraps');
+    upper.destroy();
+    check(document.activeElement === origin, 'out of order restore');
+    const newer = make();
+    const earlier = make({ onClose: () => newer.open() });
+    earlier.open().close();
+    check(document.activeElement === newer.window(), 'onClose opens another window');
+    newer.dispose();
+    earlier.dispose();
+    origin.focus();
+    const calls = [];
+    const four = '第一行<br>第二行<br>第三行<br>第四行';
+    //2026.12.18 by codex, All three dialogs use the same artwork without changing public icon classes.
+    const colors = { info: '216FB8', question: 'F08118', error: 'CF131C', warning: 'F4D821' };
+    for (const [icon, color] of Object.entries(colors)) {
+      const external = root.appendChild(document.createElement('span'));
+      external.className = 'fui-icon icon-' + icon;
+      const original = getComputedStyle(external).backgroundImage;
+      //2026.12.18 by codex, A later consumer shorthand may replace a public icon but not the dialog artwork.
+      const consumer = document.head.appendChild(document.createElement('style'));
+      consumer.textContent = '.icon-' + icon + ' { background: red linear-gradient(red, blue) right bottom / 8px 8px repeat; }';
+      check(getComputedStyle(external).backgroundImage.includes('linear-gradient'), icon + ' public override');
+      let artwork;
+      for (const type of ['alert', 'confirm', 'prompt']) {
+        const msg = ui.Messager[type]({ icon, msg: 'Test', animate: false });
+        const node = msg.body().querySelector('.fui-messager-icon');
+        const css = getComputedStyle(node);
+        const svg = decodeURIComponent(css.backgroundImage);
+        check(node.offsetWidth === 32 && node.offsetHeight === 32 && css.backgroundSize === '32px 32px', type + ' size');
+        check(css.backgroundPosition === '50% 50%' && css.backgroundRepeat === 'no-repeat' &&
+          css.backgroundColor === 'rgba(0, 0, 0, 0)', type + ' ' + icon + ' background');
+        check(svg.includes('#' + color) && svg.includes('<path') && !svg.includes('<text'), type + ' ' + icon);
+        if (!artwork) artwork = css.backgroundImage;
+        check(css.backgroundImage === artwork && artwork !== original, type + ' artwork scope');
+        msg.closeMessage(false);
+      }
+      consumer.remove();
+      external.remove();
+    }
+    for (const border of [true,false,'thin']) {
+      const msg = ui.Messager.confirm({ msg:four, height:'auto', html:true, border, icon:'question',
+        closable:false, fn:value => calls.push(value) });
+      const body = msg.body();
+      details.push(border + '=' + msg.window().offsetHeight + '/' + body.clientHeight + '/' + body.scrollHeight);
+      check(msg.options.border === border && body.scrollHeight <= body.clientHeight, 'fit ' + details.join());
+      check(Math.abs(msg.window().getBoundingClientRect().top * 2 + msg.window().offsetHeight -
+        document.documentElement.clientHeight) <= 1, 'center');
+      key(document.activeElement, 'Escape');
+      msg.closeMessage(true);
+      check(!msg.window().isConnected && document.activeElement === origin, 'Esc and focus');
+    }
+    const confirm = ui.Messager.confirm({ msg:'Test', height:180, closeOnEscape:false, fn:v => calls.push(v) });
+    key(document.activeElement, 'Escape');
+    check(confirm.window().offsetHeight === 180 && confirm.isOpen(), 'fixed and Esc opt out');
+    key(document.activeElement, 'Enter');
+    confirm.closeMessage(false);
+    const cancel = ui.Messager.confirm({ msg:'Cancel', fn:v => calls.push(v) });
+    cancel.messager.buttons[1].hostElement.click();
+    cancel.closeMessage(true);
+    const close = ui.Messager.confirm({ msg:'Close', fn:v => calls.push(v) });
+    close.window().querySelector('[data-window-tool="close"]').click();
+    close.closeMessage(true);
+    check(calls.join() === 'false,false,false,true,false,false', 'settled ' + calls.join());
+    const prompt = ui.Messager.prompt({ height:'auto', msg:'line\n'.repeat(5), value:'test', fn:v => calls.push(v) });
+    check(prompt.body().scrollHeight <= prompt.body().clientHeight, 'prompt');
+    key(document.activeElement, 'Enter');
+    check(calls.at(-1) === 'test', 'prompt value');
+    const long = ui.Messager.alert({ height:'auto', msg:'Long '.repeat(4000) });
+    check(long.window().offsetHeight <= document.documentElement.clientHeight &&
+      long.body().scrollHeight > long.body().clientHeight, 'overflow');
+    long.dispose();
+    for (const theme of ui.Window.themes) {
+      const sheet = await style(min ? '../dist/theme/fabui.' + theme + '.min.css' : '../src/theme/fabgrid.' + theme + '.css');
+      const msg = ui.Messager.alert({ height:'auto', msg:'Multilingual text 文字 '.repeat(16), border:'thin', icon:'info' });
+      check(msg.body().scrollHeight <= msg.body().clientHeight, theme + ' wraps ' + [msg.window().offsetHeight, msg.body().clientHeight, msg.body().scrollHeight, msg.body().firstChild.offsetHeight, msg.body().firstChild.offsetWidth, msg.body().offsetWidth, msg.body().firstChild.lastChild.offsetHeight, getComputedStyle(msg.body()).padding]);
+      msg.close();
+      sheet.remove();
+    }
+    root.replaceChildren();
+    const listeners = new Set();
+    const originals = [];
+    for (const target of [window, document]) {
+      for (const method of ['addEventListener','removeEventListener']) {
+        const old = target[method];
+        originals.push(() => { target[method] = old; });
+        target[method] = function(type, fn, options) {
+          if (method === 'addEventListener') listeners.add(fn);
+          else listeners.delete(fn);
+          return old.call(this, type, fn, options);
+        };
+      }
+    }
+    try {
+      for (let i = 0; i < 30; i++) {
+        origin.focus();
+        const win = make();
+        win.open();
+        win.body().firstChild.focus();
+        const msg = ui.Messager.confirm({ height:'auto', msg:four, html:true });
+        msg.closeMessage(true);
+        check(document.activeElement === win.body().firstChild, 'dialog focus ' + i);
+        win.close().dispose();
+        root.replaceChildren();
+        check(!listeners.size && document.activeElement === origin &&
+          !document.querySelector('.fui-window,.fui-window-mask,.fui-messager-host'), 'leaks ' + i + ' ' + listeners.size);
+      }
+    } finally {
+      originals.forEach(restore => restore());
+    }
+  }
+
+  try {
+    await style(path + '.css');
+    const ui = (await import(path + '.js')).default || window.fabui;
+    await parserAndTabs(ui);
+    await dialogs(ui);
+    result.textContent = 'PASS ' + checks + ' ' + details.join(' ');
+  } catch (error) {
+    result.textContent = 'FAIL ' + checks + ' ' + error.stack + ' ' + details.join(' ');
+  }
+</script>

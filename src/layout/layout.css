@@ -1,5 +1,12 @@
 :root .fui-layout,
-:root .fui-layout * {
+:root .fui-layout :where(
+  .fui-layout-region,
+  .fui-layout-body,
+  .fui-layout-splitter,
+  .fui-layout-expand,
+  .fui-layout-expand-title,
+  .fui-layout-expand-button
+) {
   box-sizing: border-box;
 }
 
@@ -25,7 +32,6 @@
 
 :root .fui-layout-region {
   position: absolute;
-  z-index: 1;
 }
 
 :root .fui-layout-region-east,
@@ -38,7 +44,8 @@
   z-index: 3;
 }
 
-:root .fui-layout-region-center {
+/*2026.12.18 by codex, Keep fixed descendants in the page stack. Isolate content only under the active drag shield. */
+:root .fui-layout-resizing > .fui-layout-region-center {
   z-index: 1;
 }
 
@@ -48,19 +55,26 @@
 }
 
 :root .fui-layout-region-floating {
-  z-index: 8;
+  /*2026.12.18 by codex, Clear local editing and frozen layers exposed by the unstacked center. */
+  z-index: 40;
   box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.24);
 }
 
-:root .fui-layout-animating .fui-layout-region,
-:root .fui-layout-animating .fui-layout-splitter,
-:root .fui-layout-animating .fui-layout-expand {
+:root .fui-layout-animating > .fui-layout-region,
+:root .fui-layout-animating > .fui-layout-splitter,
+:root .fui-layout-animating > .fui-layout-expand {
   transition:
     left var(--fui-layout-animation-duration) cubic-bezier(0.2, 0, 0, 1),
     top var(--fui-layout-animation-duration) cubic-bezier(0.2, 0, 0, 1),
     width var(--fui-layout-animation-duration) cubic-bezier(0.2, 0, 0, 1),
     height var(--fui-layout-animation-duration) cubic-bezier(0.2, 0, 0, 1),
     opacity var(--fui-layout-animation-duration) ease;
+  will-change: left, top, width, height;
+}
+
+/*2026.12.18 by codex, Only the splitter and collapsed bar fade during region transitions. */
+:root .fui-layout-animating > .fui-layout-splitter,
+:root .fui-layout-animating > .fui-layout-expand {
   will-change: left, top, width, height, opacity;
 }
 
@@ -183,9 +197,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root .fui-layout-animating .fui-layout-region,
-  :root .fui-layout-animating .fui-layout-splitter,
-  :root .fui-layout-animating .fui-layout-expand {
+  :root .fui-layout-animating > .fui-layout-region,
+  :root .fui-layout-animating > .fui-layout-splitter,
+  :root .fui-layout-animating > .fui-layout-expand {
     transition: none;
   }
 }

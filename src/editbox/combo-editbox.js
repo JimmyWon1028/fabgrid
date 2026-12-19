@@ -1,4 +1,4 @@
-import { ComboPopup } from './combo-popup.js?v=20261001-combo-hotkeys-v2';
+import { ComboPopup } from './combo-popup.js?v=20261218-combo-scroll-v1';
 import { normalizeEditorIconDescriptors } from './editor-icons.js?v=20260718-editor-icons-v1';
 
 export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
@@ -17,7 +17,7 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
   };
 
   var comboDefaults = {
-    iconWidth: 28,
+    iconWidth: 26,
     valueField: 'value',
     textField: 'text',
     groupField: null,
@@ -36,7 +36,7 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     panelMaxHeight: null,
     panelAlign: 'left',
     panelValign: 'auto',
-    fitContent: true,
+    fitContent: false,
     multiple: false,
     multiline: false,
     separator: ',',
@@ -141,6 +141,12 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     return parts.join('&');
   }
 
+  //2026.12.17 by codex, Limit circular navigation to the non-editable single-select list.
+  function usesListNavigation(options) {
+    return Popup === ComboPopup && options.editable === false &&
+      !options.multiple && options.selectOnNavigation === true;
+  }
+
   function ComboBox(element, options) {
     var source = resolveElement(element);
     var userOptions = options || {};
@@ -215,6 +221,13 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
       onChange: null
     });
     this._textbox = new TextBox(this._textboxSource, textOptions);
+    //2026.12.15 by codex, Clear the selection before blur can restore the previous display text.
+    if (textOptions.clearButton) {
+      this._textbox._onClearButton = function() {
+        window.clearTimeout(self._queryTimer);
+        self.clear();
+      };
+    }
     this._editor = this._textbox.textbox();
     if (editorDefinition && editorDefinition.className) {
       editorDefinition.className.split(/\s+/).forEach(function(className) {
@@ -227,6 +240,13 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     this._field = this._editor.closest('.fui-textbox-field');
     this._shell = this._editor.closest('.fui-textbox');
     this._trigger = this._options.hasDownArrow ? this._textbox.getIcon(icons.length - 1) : null;
+    //2026.12.16 by codex, The list clear target matches the arrow without reserving another flex item.
+    if (textOptions.clearButton && Popup === ComboPopup) {
+      var clear = this._textbox.getIcon(icons.length);
+      clear.classList.add('fui-combobox-clear');
+      clear.style.width = this._trigger ? this._trigger.style.width :
+        (typeof this._options.iconWidth === 'number' ? this._options.iconWidth + 'px' : this._options.iconWidth);
+    }
     this._comboPopup = new Popup({
       anchor: this._shell,
       openClassHost: this._shell,
@@ -247,8 +267,13 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
         }
         self._chooseRow(row);
       },
-      onActiveChange: function(index) {
+      onActiveChange: function(index, item, reason) {
         self._activeIndex = index;
+        self._pointerActive = reason === 'pointer' && index >= 0;
+        //2026.12.18 by codex, Paint only the active row without changing the selected key or ARIA.
+        if (reason === 'pointer' && usesListNavigation(self._options)) {
+          self._panel.classList.toggle('fui-combobox-panel-keyboard', self._pointerActive);
+        }
       },
       onShow: function() {
         self._panelVisible = true;
@@ -257,9 +282,15 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
         }
         self._emit('showPanel', { panel: self._comboPopup.panel });
       },
-      onHide: function() {
+      onHide: function(popup, reason) {
+        //2026.12.18 by codex, Keep the actual row across a synchronous display-text write in onHidePanel.
+        if (usesListNavigation(self._options)) {
+          var active = popup.items[self._activeIndex];
+          self._escapeRow = reason === 'Escape' && active && !active.disabled ? active.data : null;
+        }
         self._panelVisible = false;
         self._activeIndex = -1;
+        self._pointerActive = false;
         if (typeof self._options.onHidePanel === 'function') {
           self._options.onHidePanel.call(self);
         }
@@ -324,11 +355,35 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
 
   ComboBox.prototype._bind = function() {
     var self = this;
-    this._onInput = function() { self._handleInput(); };
+    this._onInput = function(event) {
+      if (self._options.charcase && (self._textbox._composing || event.isComposing)) return;
+      self._handleInput();
+    };
+    this._onCompositionEnd = function() {
+      if (self._options.charcase) self._handleInput();
+    };
     this._onKeyDown = function(event) { self._handleKeyDown(event); };
+    if (Popup === ComboPopup) {
+      //2026.12.17 by codex, The arrow and clear buttons have their own TextBox click handlers.
+      this._onEditorClick = function() {
+        if (self._options.editable === false && !self._options.readonly && !self._options.disabled) {
+          self.togglePanel();
+        }
+      };
+      this._editor.addEventListener('click', this._onEditorClick);
+      this._onItemOut = function(event) {
+        if (!self._pointerActive || !usesListNavigation(self._options)) return;
+        var item = event.target.closest('.fui-combobox-item');
+        if (item && !item.contains(event.relatedTarget)) self._comboPopup.setActiveIndex(-1, 'pointer');
+      };
+      this._panel.addEventListener('mouseout', this._onItemOut);
+    }
     this._onBlur = function() {
-      window.setTimeout(function() {
-        if (!self._destroyed && !self._panel.contains(document.activeElement)) {
+      //2026.12.16 by codex, Ignore internal focus transfers between the input, its buttons and the popup.
+      window.clearTimeout(self._blurTimer);
+      self._blurTimer = window.setTimeout(function() {
+        if (!self._destroyed && !self._shell.contains(document.activeElement) &&
+            !self._panel.contains(document.activeElement)) {
           self._fixInput();
           self.hidePanel();
         }
@@ -338,6 +393,7 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
       window.setTimeout(function() { if (!self._destroyed) self.reset(); }, 0);
     };
     this._editor.addEventListener('input', this._onInput);
+    this._editor.addEventListener('compositionend', this._onCompositionEnd);
     this._editor.addEventListener('keydown', this._onKeyDown);
     this._editor.addEventListener('blur', this._onBlur);
     if (this._source.form) this._source.form.addEventListener('reset', this._onFormReset);
@@ -391,6 +447,7 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
   ComboBox.prototype._handleKeyDown = function(event) {
     var self = this;
     var key = event.key;
+    var listNavigation = usesListNavigation(this._options);
     if (this._options.disabled || this._options.readonly ||
         event.isComposing || event.keyCode === 229 || event.which === 229) return;
     if ((key === 'ArrowDown' && (event.altKey || event.metaKey)) || key === 'F4') {
@@ -399,9 +456,26 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
       this.showPanel();
       return;
     }
-    if (key === 'ArrowDown' || key === 'ArrowUp') this.showPanel();
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      if (listNavigation && !this._panelVisible) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      this.showPanel();
+      if (listNavigation && this._comboPopup.activeIndex < 0) {
+        var selected = this._comboPopup.items.findIndex(function(item) { return item.selected && !item.disabled; });
+        if (selected >= 0) this._comboPopup.setActiveIndex(selected);
+      }
+    }
+    if (listNavigation && key === 'Enter' && this._panelVisible && this._comboPopup.activeIndex < 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.hidePanel();
+      return;
+    }
     if (this._comboPopup.handleKeyDown(event, {
-      wrap: false,
+      wrap: listNavigation,
       onNavigate: function(index) {
         if (index >= 0 && self._options.selectOnNavigation) {
           self._setActiveIndex(index, true);
@@ -418,10 +492,20 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
   };
 
   ComboBox.prototype._setActiveIndex = function(index, selectRow) {
-    this._comboPopup.setActiveIndex(index);
+    //2026.12.17 by codex, The popup already moved. Replacing rows can trigger mouseover under a stationary pointer.
+    var listNavigation = usesListNavigation(this._options);
+    if (!listNavigation) this._comboPopup.setActiveIndex(index);
     this._activeIndex = this._comboPopup.activeIndex;
     if (selectRow && this._filteredData[this._activeIndex]) {
+      if (listNavigation) this._comboPopup._deferHoverUntilMove();
       this._chooseRow(this._filteredData[this._activeIndex], true);
+      if (listNavigation) {
+        if (!this._panelVisible) return;
+        //2026.12.17 by codex, A selection handler may have replaced or reordered the list.
+        index = this._comboPopup.items.findIndex(function(item) { return item.selected && !item.disabled; });
+        //2026.12.17 by codex, Mark only the rebuilt list, keeping the selected key and ARIA state intact.
+        if (index >= 0 && usesListNavigation(this._options)) this._panel.classList.add('fui-combobox-panel-keyboard');
+      }
       this._comboPopup.setActiveIndex(index);
       this._activeIndex = this._comboPopup.activeIndex;
     }
@@ -524,6 +608,10 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
           String(group);
       }
     });
+    if (usesListNavigation(this._options)) {
+      this._activeIndex = -1;
+      this._pointerActive = false;
+    }
   };
 
   ComboBox.prototype._findRow = function(value) {
@@ -546,6 +634,21 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     return null;
   };
 
+  //2026.12.16 by codex, Keep record keys case-sensitive, including unloaded remote keys.
+  ComboBox.prototype._normalizeFreeText = function(values) {
+    if (!this._dynamicCharCase || !this._options.charcase || this._options.multiple ||
+        this._options.mode === 'remote' || this._options.url || this._options.limitToList ||
+        !values.length || this._findRow(values[0])) return values;
+    var text = editorDefinition.normalize(values[0], this._options);
+    return this._findRow(text) ? values : [text];
+  };
+
+  ComboBox.prototype._applyCharCase = function() {
+    this._dynamicCharCase = true;
+    this._values = this._normalizeFreeText(this._values);
+    this._syncText();
+  };
+
   ComboBox.prototype._syncText = function() {
     var self = this;
     var texts = this._values.map(function(value) {
@@ -559,10 +662,16 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
 
   ComboBox.prototype._syncSourceValue = function() {
     var self = this;
+    this._options.value = this._options.multiple ? this.getValues() : this.getValue();
     if (this._source.tagName === 'SELECT') {
-      Array.prototype.forEach.call(this._source.options, function(option) {
-        option.selected = self._values.indexOf(String(option.value || option.textContent)) >= 0;
-      });
+      if (!this._values.length) {
+        //2026.12.15 by codex, Prevent a single select from implicitly reselecting the first option on clear.
+        this._source.selectedIndex = -1;
+      } else {
+        Array.prototype.forEach.call(this._source.options, function(option) {
+          option.selected = self._values.indexOf(String(option.value || option.textContent)) >= 0;
+        });
+      }
       this._textboxSource.value = this._values.join(this._options.separator);
     } else {
       this._source.value = this._options.multiple ? this._values.join(this._options.separator) : (this._values[0] || '');
@@ -607,7 +716,12 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
   ComboBox.prototype.getText = function() { return this._editor.value; };
 
   ComboBox.prototype.setText = function(text) {
+    if (this._escapeRow) this._escapeRow = null;
     this._textbox.setValue(text == null ? '' : String(text), true);
+    if (this._dynamicCharCase && this._options.charcase && !this._options.multiple) {
+      var row = this._findRowByText(this._editor.value);
+      if (row) return this.setValue(row[this._options.valueField]);
+    }
     this._setTypedValues(this._editor.value);
     return this;
   };
@@ -622,21 +736,29 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     var normalized = Array.isArray(values) ? values : String(values == null ? '' : values).split(this._options.separator);
     normalized = uniqueStrings(normalized.filter(function(value) { return value != null && String(value) !== ''; }));
     if (!this._options.multiple && normalized.length > 1) normalized = [normalized[0]];
+    normalized = this._normalizeFreeText(normalized);
     if (this._options.limitToList) normalized = normalized.filter(function(value) { return self._findRow(value) != null; });
-    old.forEach(function(value) {
-      if (normalized.indexOf(value) < 0) {
-        var row = self._findRow(value);
-        if (row && typeof self._options.onUnselect === 'function') self._options.onUnselect.call(self._source, row);
-        if (row) self._emit('unselect', { record: row });
-      }
-    });
-    normalized.forEach(function(value) {
-      if (old.indexOf(value) < 0) {
-        var row = self._findRow(value);
-        if (row && typeof self._options.onSelect === 'function') self._options.onSelect.call(self._source, row);
-        if (row) self._emit('select', { record: row });
-      }
-    });
+    if (this._escapeRow) {
+      var displayWrite = silent && silent.silentSelection === true && normalized[0] === this.getText();
+      if (!normalized.length || (!displayWrite && normalized[0] !== old[0])) this._escapeRow = null;
+    }
+    //2026.12.16 by codex, Keep boolean silent semantics and allow a fully silent editor synchronization.
+    if (!silent || silent.silentSelection !== true) {
+      old.forEach(function(value) {
+        if (normalized.indexOf(value) < 0) {
+          var row = self._findRow(value);
+          if (row && typeof self._options.onUnselect === 'function') self._options.onUnselect.call(self._source, row);
+          if (row) self._emit('unselect', { record: row });
+        }
+      });
+      normalized.forEach(function(value) {
+        if (old.indexOf(value) < 0) {
+          var row = self._findRow(value);
+          if (row && typeof self._options.onSelect === 'function') self._options.onSelect.call(self._source, row);
+          if (row) self._emit('select', { record: row });
+        }
+      });
+    }
     this._values = normalized;
     this._syncText();
     this._renderPanel();
@@ -668,6 +790,7 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     var filtered = this._options.loadFilter.call(this._source, data);
     var selected = [];
     var current = this._values.length ? this._values.slice() : this._initialValues.slice();
+    if (this._escapeRow) this._escapeRow = null;
     this._data = Array.isArray(filtered) ? filtered.slice() : (filtered && Array.isArray(filtered.rows) ? filtered.rows.slice() : []);
     this._data.forEach(function(row) {
       if (row && row.selected) selected.push(String(row[this._options.valueField]));
@@ -736,21 +859,36 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     var item = Array.prototype.filter.call(this._panel.querySelectorAll('.fui-combobox-item'), function(candidate) {
       return candidate.getAttribute('data-value') === stringValue;
     })[0];
-    if (item && item.scrollIntoView) item.scrollIntoView({ block: 'nearest' });
+    this._comboPopup._scrollItemIntoView(item);
     return this;
   };
 
   ComboBox.prototype.showPanel = function() {
     var self = this;
     var index;
-    if (this._options.disabled || this._panelVisible) return this;
+    if (this._options.disabled || this._options.readonly || this._panelVisible) return this;
     this._filteredData = this._data.slice();
     this._renderPanel();
     this._comboPopup.show();
+    if (this._escapeRow && this._panelVisible) {
+      //2026.12.18 by codex, Resume navigation once without selecting a value or matching translated text.
+      index = this._comboPopup.items.findIndex(function(item) {
+        return item.data === self._escapeRow && !item.disabled;
+      });
+      this._escapeRow = null;
+      if (usesListNavigation(this._options) && index >= 0) {
+        this._comboPopup._deferHoverUntilMove();
+        this._panel.classList.add('fui-combobox-panel-keyboard');
+        this._comboPopup.setActiveIndex(index, 'keyboard');
+        return this;
+      }
+    }
     index = this._filteredData.findIndex(function(row) {
       return String(row[self._options.valueField]) === self.getValue();
     });
-    this._comboPopup.setActiveIndex(index < 0 ? 0 : index);
+    //2026.12.17 by codex, render() already cleared the active row. Do not clamp a missing key to row zero.
+    if (Popup !== ComboPopup) this._comboPopup.setActiveIndex(Math.max(0, index));
+    else if (!usesListNavigation(this._options) && index >= 0 && this._values.length) this._comboPopup.setActiveIndex(index);
     this.scrollTo(this.getValue());
     return this;
   };
@@ -790,10 +928,32 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
     return this;
   };
 
-  ComboBox.prototype.disable = function() { this.hidePanel(); this._textbox.disable(); this._options.disabled = true; return this; };
+  ComboBox.prototype.disable = function() {
+    if (this._escapeRow) this._escapeRow = null;
+    this.hidePanel();
+    this._textbox.disable();
+    this._options.disabled = true;
+    return this;
+  };
   ComboBox.prototype.enable = function() { this._textbox.enable(); this._options.disabled = false; return this; };
-  ComboBox.prototype.readonly = function(mode) { this._textbox.readonly(mode); this._options.readonly = mode !== false; return this; };
-  ComboBox.prototype.setEditable = function(mode) { this._textbox.setEditable(mode); this._options.editable = mode !== false; return this; };
+  ComboBox.prototype.readonly = function(mode) {
+    this._textbox.readonly(mode);
+    this._options.readonly = mode !== false;
+    if (this._options.readonly) {
+      if (this._escapeRow) this._escapeRow = null;
+      this.hidePanel();
+    }
+    return this;
+  };
+  ComboBox.prototype.setEditable = function(mode) {
+    this._textbox.setEditable(mode);
+    this._options.editable = mode !== false;
+    if (this._options.editable) {
+      if (this._escapeRow) this._escapeRow = null;
+      this._panel.classList.remove('fui-combobox-panel-keyboard');
+    }
+    return this;
+  };
 
   ComboBox.prototype.on = function(name, listener) {
     if (typeof listener !== 'function') return this;
@@ -811,10 +971,15 @@ export function createComboBoxFactory(TextBox, editorDefinitions, Popup) {
 
   ComboBox.prototype.destroy = function() {
     if (this._destroyed) return;
+    if (this._escapeRow) this._escapeRow = null;
     this._destroyed = true;
     window.clearTimeout(this._queryTimer);
+    window.clearTimeout(this._blurTimer);
     this._editor.removeEventListener('input', this._onInput);
+    this._editor.removeEventListener('compositionend', this._onCompositionEnd);
     this._editor.removeEventListener('keydown', this._onKeyDown);
+    if (this._onEditorClick) this._editor.removeEventListener('click', this._onEditorClick);
+    if (this._onItemOut) this._panel.removeEventListener('mouseout', this._onItemOut);
     this._editor.removeEventListener('blur', this._onBlur);
     if (this._source.form) this._source.form.removeEventListener('reset', this._onFormReset);
     this._comboPopup.destroy();

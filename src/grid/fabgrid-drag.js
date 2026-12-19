@@ -188,7 +188,6 @@ export function installFabGridDrag(FabGrid, context) {
     this.root.classList.add('fg-row-dragging');
     state.sourceElement.classList.add('fg-row-drag-source');
     this.showRowDragPreview(state, event);
-    document.body.classList.add('fg-row-drag-document');
     return true;
   };
 
@@ -385,7 +384,6 @@ export function installFabGridDrag(FabGrid, context) {
       state.sourceGrid.rowDragState = null;
       state.sourceGrid.unbindActiveRowDragEvents();
     }
-    document.body.classList.remove('fg-row-drag-document');
     activeRowDrag = null;
   };
 

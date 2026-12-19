@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <title>FabGrid Search Row Clear</title>
-  <link rel="stylesheet" href="../src/fabui.css?v=20261022-search-row-clear-v3">
   <style>
     body { margin: 20px; font: 14px sans-serif; }
     .grid-host { width: 900px; max-width: 100%; height: 230px; margin-bottom: 16px; }
@@ -16,16 +15,14 @@
   <div id="remote" class="grid-host"></div>
   <pre id="result">Running browser checks...</pre>
   <script type="module">
-    import fabui from '../src/fabui.js?v=20261022-search-row-clear-v3';
-
-    window.fabui = fabui;
-
-    var result = { passed: false, checks: [] };
+    var mode = new URLSearchParams(location.search).get('mode') || 'source';
+    var result = { passed: false, mode: mode, checks: [] };
     var output = document.getElementById('result');
     var local;
     var remote;
     var requests = [];
     var customClicks = [];
+    var editorClicks = [];
     var events = [];
     var rows = [
       { id: 1, code: 'Alpha', status: 'Open', date: '2026/10/22' },
@@ -45,15 +42,35 @@
     function columns() {
       return [
         { binding: 'id', visible: false },
-        { binding: 'code', header: 'Code', width: 220, search: { icons: [{ text: '?', title: 'Custom search action', onClick: function(args) { customClicks.push(args.iconIndex); } }] } },
-        { binding: 'status', header: 'Status', width: 180 },
+        { binding: 'code', header: 'Code', width: 220,
+          editor: { type: 'textbox', icons: [{ iconCls: 'icon-refwin', onClick: function(args) { editorClicks.push(args.iconIndex); } }] },
+          search: { icons: [{ text: '?', title: 'Custom search action', onClick: function(args) { customClicks.push(args.iconIndex); } }] } },
+        { binding: 'status', header: 'Status', width: 180, isRequired: false },
         { binding: 'date', header: 'Date', width: 180, editor: 'date', mask: '9999/99/99' }
       ];
     }
     var rules = [{ field: 'code', op: 'starts', value: 'A' }, { field: 'status', op: 'eq', value: 'Open' }];
     try {
+      var bundle = mode === 'lite-min' ? '../dist/fabui.lite.min' : '../dist/fabui.min';
+      var css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = mode === 'source' ? '../src/fabui.css?v=20261215-grid-clear-v1' : bundle + '.css';
+      document.head.appendChild(css);
+      await new Promise(function(resolve, reject) { css.onload = resolve; css.onerror = reject; });
+      var fabui;
+      if (mode === 'source') {
+        fabui = (await import('../src/fabui.js?v=20261215-grid-clear-v1')).default;
+        window.fabui = fabui;
+      } else {
+        var script = document.createElement('script');
+        script.src = bundle + '.js';
+        document.head.appendChild(script);
+        await new Promise(function(resolve, reject) { script.onload = resolve; script.onerror = reject; });
+        fabui = window.fabui;
+      }
       local = new fabui.FabGrid('#local', {
         columns: columns(), itemsSource: rows, filterMode: ['searchRow'], searchDelay: 180,
+        allowEditing: true, editOnSelect: false,
         frozenColumns: 2, frozenRightColumns: 1,
         filterChanged: function(grid, args) { events.push(args.source); }
       });
@@ -65,6 +82,20 @@
       local.setFilterRules(rules);
       check('initial two-column filter returns one row', local.view.length === 1 && local.view[0].id === 1 && visible(local, 0) && visible(local, 1));
       var custom = local.header.querySelector('[data-col="0"][data-icon-index="0"]');
+      var idleColor = getComputedStyle(custom).backgroundColor;
+      fabui.setConfig({ input: { focusBackgroundColor: '#A1B2C3' } });
+      input(local, 0).focus();
+      await wait(180);
+      check('search fill extends beneath custom and clear icons',
+        getComputedStyle(input(local, 0)).backgroundColor === 'rgb(161, 178, 195)' &&
+        getComputedStyle(custom).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(button(local, 0)).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(button(local, 0)).backgroundSize === '8px 8px');
+      input(local, 2).focus();
+      await wait(180);
+      check('search blur restores the custom icon background', getComputedStyle(custom).backgroundColor === idleColor);
+      check('date search keeps the translucent trigger', getComputedStyle(local.header.querySelector('.icon-datebox')).opacity === '0.6');
+      fabui.setConfig({ input: { focusBackgroundColor: '' } });
       custom.click();
       check('custom icon index and behavior are retained', customClicks.length === 1 && customClicks[0] === 0 && local.view.length === 1);
       clear(local, 0);
@@ -122,6 +153,33 @@
       check('remote returned rows reflect the remaining condition', remote.view.map(function(row) { return row.id; }).join(',') === '1,2,4');
       await import('../src/locales/fabui-locale.zh-TW.js?v=20261022-search-row-clear-v3');
       check('clear labels update with the locale pack', button(local, 0).getAttribute('aria-label').indexOf('清除') >= 0);
+      local.startEditing(0, 1);
+      var textClear = local.editorIconHost.querySelector('.fg-editor-trigger-text-clear');
+      var ref = local.editorTrigger;
+      var refLeft = ref.getBoundingClientRect().left;
+      check('textbox clear precedes the custom trigger without changing its index',
+        textClear.getBoundingClientRect().right === refLeft && getComputedStyle(textClear).backgroundSize === '8px 8px' &&
+        ref.getAttribute('data-icon-index') === '0');
+      ref.click();
+      textClear.focus();
+      textClear.click();
+      check('clear changes only the draft and leaves the custom trigger in place',
+        editorClicks.join() === '0' && textClear.hidden && ref.getBoundingClientRect().left === refLeft &&
+        local.editor.value === '' && rows[0].code === 'Alpha' && document.activeElement === local.editor);
+      local.editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      check('Escape cancels the cleared draft', !local.editing && rows[0].code === 'Alpha');
+      local.startEditing(0, 2);
+      textClear = local.editorIconHost.querySelector('.fg-editor-trigger-text-clear');
+      check('default text editor shows clear at the right edge', textClear.offsetWidth === 18 &&
+        textClear.getBoundingClientRect().right === local.editor.getBoundingClientRect().right - 1);
+      textClear.focus();
+      textClear.click();
+      local.editor.value = '0';
+      local.editor.dispatchEvent(new Event('input', { bubbles: true }));
+      check('typing zero restores the clear icon', !textClear.hidden);
+      textClear.click();
+      check('normal commit writes the cleared value', local.finishEditing(true) && rows[0].status === '');
+      rows[0].status = 'Open';
       local.setFilterRules(rules);
       result.passed = true;
       result.localRowIds = local.view.map(function(row) { return row.id; });

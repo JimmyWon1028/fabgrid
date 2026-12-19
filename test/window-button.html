@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI Window and Button sizing</title>
+</head>
+<body>
+  <div id="dialog"></div>
+  <pre id="result" style="position: fixed; bottom: 0">Running...</pre>
+  <script type="module">
+    const result = document.querySelector('#result');
+    const mode = new URLSearchParams(location.search).get('mode') || 'source';
+    function stylesheet(url) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = url;
+      return new Promise((resolve, reject) => {
+        link.onload = () => resolve(link);
+        link.onerror = () => reject(new Error(url));
+        document.head.append(link);
+      });
+    }
+    function assert(condition, name) {
+      if (!condition) throw new Error(name);
+    }
+    try {
+      const path = mode === 'source' ? '../src/fabui' : '../dist/fabui.min';
+      await stylesheet(path + '.css?v=20261217-window-title-v1');
+      const module = await import(path + '.js');
+      const ui = module.default || window.fabui;
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; justify-content:flex-end; gap:5px; flex-wrap:wrap';
+      function button(parent, text, options) {
+        const a = document.createElement('a');
+        parent.append(a);
+        return new ui.Button(a, { text, iconCls: 'icon-save', ...options });
+      }
+      const buttons = ['儲存', '清篩選', '取消', '確定'].map(text => button(row, text));
+      const win = new ui.Window('#dialog', {
+        border: 'thin', title: '參考查詢', iconCls: 'icon-window', width: 500, height: 240,
+        collapsible: true, footer: row, fixed: true, animate: false
+      });
+      const plain = button(win.body(), '查詢', { plain: true });
+      const custom = button(win.body(), '自訂', { width: 120, height: 36 });
+      const rect = el => el.getBoundingClientRect();
+      const size = el => [el.offsetWidth, el.offsetHeight].join('x');
+      const head = win.header();
+      const footer = win.footer();
+      const shell = win.window();
+      const first = buttons[0];
+      const summary = [head.offsetHeight, ...Array.from(row.children, size), footer.offsetHeight];
+      result.textContent = summary.join(' / ');
+      function checkLayout(theme) {
+        assert(head.offsetHeight === 32 && footer.offsetHeight === 44, theme + ' chrome');
+        assert(win.body().offsetHeight === 162, theme + ' body');
+        for (const el of [win.titleElement, win.iconElement, ...win.toolsElement.children]) {
+          assert(Math.abs(rect(el).top + el.offsetHeight / 2 - rect(head).top - 15) <= 1, theme + ' centering');
+        }
+        Array.from(row.children).forEach((el, i) => {
+          assert(size(el) === (i === 1 ? '76x30' : '62x30'), theme + ' button ' + i);
+          if (i) assert(rect(el).left - rect(el.previousElementSibling).right === 5, 'gap');
+        });
+        assert(rect(footer).right - rect(row.lastElementChild).right === 8, 'right inset');
+        assert(size(plain.hostElement) === '62x30' && size(custom.hostElement) === '120x36', 'plain/custom');
+      }
+      checkLayout('default');
+      row.removeAttribute('style');
+      checkLayout('button row defaults');
+      first.hostElement.focus();
+      assert(document.activeElement === first.hostElement && size(first.hostElement) === '62x30', 'focus');
+      first.select();
+      checkLayout('selected');
+      first.unselect();
+      first.disable();
+      checkLayout('disabled');
+      first.enable();
+      win.maximize();
+      assert(shell.offsetWidth === innerWidth && shell.offsetHeight === innerHeight && head.offsetHeight === 32, 'maximize');
+      win.restore();
+      assert(size(shell) === '500x240', 'restore');
+      checkLayout('restored');
+      const empty = new ui.Window(document.body.appendChild(document.createElement('div')), {
+        border: 'thin', width: 500, height: 240, animate: false
+      });
+      assert(!empty.footer().offsetHeight && empty.body().offsetHeight === 206, 'empty footer');
+      empty.dispose();
+      //2026.12.17 by codex, Compare text, border and gradient stops or solid fill for regular actions.
+      const palettes = {
+        default: ['444444', 'bbbbbb', 'ffffff', 'eeeeee'],
+        bootstrap: ['444444', 'bbbbbb', 'ffffff', 'e6e6e6'],
+        cupertino: ['2779aa', 'aed0ea', 'f2f5f7', 'd7ebf9'],
+        material: ['404040', 'd9d9d9', 'fafafa'],
+        'material-blue': ['2196f3', null, null],
+        'material-teal': ['404040', 'dfdfdf', 'fafafa'],
+        metro: ['777777', 'dddddd', 'ffffff', 'ffffff'],
+        'metro-blue': ['ffffff', '1a7bc9', '1a7bc9', '1a7bc9'],
+        'metro-gray': ['ffffff', '84909c', '84909c', '84909c'],
+        'metro-green': ['ffffff', '9ba842', '9ba842', '9ba842'],
+        'metro-orange': ['ffffff', 'de8033', 'de8033', 'de8033'],
+        'metro-red': ['ffffff', 'c75252', 'c75252', 'c75252'],
+        sunny: ['4c3000', 'd19405', 'feeebd', 'fece2f'],
+        'pepper-grinder': ['654b24', 'cbc7bd', 'f8f7f6', 'f8f7f6'],
+        'dark-hive': ['ffffff', '444444', '626262', '222222'],
+        black: ['ffffff', '555555', '919191', '6a6a6a']
+      };
+      function checkPalette(el, theme) {
+        const style = getComputedStyle(el);
+        const rgb = hex => hex ? 'rgb(' + hex.match(/../g).map(pair => parseInt(pair, 16)).join(', ') + ')' :
+          'rgba(0, 0, 0, 0)';
+        const [text, border, start, end] = palettes[theme === 'mono' ? 'metro-gray' : theme].map(rgb);
+        assert(style.color === text && style.borderTopColor === border, theme + ' action text and border');
+        if (end) {
+          assert(style.backgroundImage === 'linear-gradient(' + start + ', ' + end + ')', theme + ' gradient');
+        } else {
+          assert(style.backgroundImage === 'none' && style.backgroundColor === start, theme + ' solid fill');
+        }
+      }
+      //2026.12.17 by codex, Measure the text itself and keep the existing space for the tools.
+      function checkTitle(view, theme, label) {
+        const blue = theme === 'material-blue';
+        const title = view.titleElement;
+        const frame = rect(view.window());
+        const tools = rect(view.toolsElement);
+        const range = document.createRange();
+        const line = blue ? 40 : 20;
+        assert(title.offsetHeight === line && getComputedStyle(title).lineHeight === line + 'px', label + ' line');
+        for (const text of ['對話框', '对话框', 'Dialog', 'Long title 標題 标题 '.repeat(12)]) {
+          view.setTitle(text);
+          range.selectNodeContents(title);
+          const content = range.getBoundingClientRect();
+          assert(content.left - frame.left === (blue ? 34 : 24), label + ' text left');
+          assert(content.top - frame.top === (blue ? 18 : 8), label + ' text top');
+          assert(rect(title).right <= tools.left && rect(view.toolsElement).left === tools.left, label + ' tools');
+        }
+        assert(title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+          label + ' long title');
+        view.setTitle('對話框');
+        view.setIcon('');
+        assert(title.offsetHeight === (blue ? 40 : 21) &&
+          getComputedStyle(view.header()).paddingLeft === (blue ? '0px' : '1px'), label + ' no icon');
+        view.setIcon('icon-window');
+        assert(title.offsetHeight === line, label + ' restored icon');
+      }
+      //2026.12.17 by codex, Check both the regular action bar and the layouts it must leave alone.
+      function checkFooter(theme, border, kind) {
+        const host = document.body.appendChild(document.createElement('div'));
+        const actions = document.createElement('div');
+        const controls = ['確定', '取消'].map(text => button(actions, text));
+        if (kind === 'dialog') host.className = 'fabui-dialog';
+        if (kind === 'custom') actions.style.cssText = 'display:flex;gap:12px;justify-content:center';
+        if (kind === 'mixed') actions.append(document.createElement('input'));
+        const view = new ui.Window(host, {
+          border, title: 'Title', iconCls: 'icon-window', width: 350, height: 200, footer: actions,
+          collapsible: true, minimizable: true, animate: false
+        });
+        const bar = view.footer();
+        const css = getComputedStyle(bar);
+        const [left, right] = controls.map(control => control.hostElement);
+        const gap = () => rect(right).left - rect(left).right;
+        const label = theme + ' ' + border + ' ' + kind;
+        assert(size(view.window()) === '350x200' && size(left) === '62x30' && size(right) === '62x30', label);
+        if (border === true && kind === 'standard') {
+          const blue = theme === 'material-blue';
+          assert(bar.offsetHeight === 42 && host.offsetHeight === (blue ? 99 : 119), label + ' height');
+          assert(view.header().offsetHeight === (blue ? 47 : 27), label + ' header');
+          checkTitle(view, theme, label);
+          checkPalette(left, theme);
+          checkPalette(right, theme);
+          assert(css.padding === '5px' && css.borderTopWidth === '1px', label + ' padding and border');
+          assert(rect(host).bottom - rect(bar).top === 1, label + ' shared edge');
+          assert(gap() === 5 && rect(bar).right - rect(right).right === 6, label + ' alignment');
+          if (theme === 'default') assert(css.borderTopColor === 'rgb(221, 221, 221)', label + ' separator');
+          if (theme === 'material-blue') {
+            assert(css.borderTopColor === 'rgba(0, 0, 0, 0)' && css.backgroundColor === css.borderTopColor,
+              label + ' transparent');
+            const frame = rect(view.window());
+            assert(view.titleElement.offsetHeight === 40 && rect(view.iconElement).left - frame.left === 16,
+              label + ' title and icon');
+            for (const item of [view.iconElement, ...view.toolsElement.children]) {
+              assert(rect(item).top - frame.top === 18 && item.offsetHeight === 16, label + ' tool alignment');
+            }
+            assert(frame.right - rect(view.toolsElement).right === 16, label + ' tool inset');
+            view.setIcon('');
+            assert(getComputedStyle(view.titleElement).paddingLeft === '10px', label + ' title without icon');
+            view.collapse();
+            assert(view.window().offsetHeight === 38, label + ' collapsed');
+            view.expand();
+            assert(view.header().offsetHeight === 47 && host.offsetHeight === 99, label + ' expanded');
+          }
+          actions.append(document.createElement('input'));
+          assert(css.padding === '6px 8px' && gap() === 0, label + ' dynamic mixed content');
+          assert(view.header().offsetHeight === 27, label + ' mixed header');
+          assert(view.titleElement.offsetHeight === 21, label + ' mixed title');
+        } else {
+          assert(view.titleElement.offsetHeight === 21, label + ' original title');
+          assert(css.padding === '6px 8px' && css.borderTopWidth === '0px', label + ' original footer');
+          assert(gap() === (kind === 'custom' ? 12 : 0), label + ' original gap');
+        }
+        view.dispose();
+        assert(!actions.hasAttribute('data-fui-window-actions'), label + ' cleanup');
+        controls.forEach(control => control.dispose());
+        host.remove();
+      }
+      for (const theme of ui.Window.themes) {
+        const sheet = await stylesheet(mode === 'source' ?
+          '../src/theme/fabgrid.' + theme + '.css' : '../dist/theme/fabui.' + theme + '.min.css');
+        checkLayout(theme);
+        for (const kind of ['standard', 'custom', 'mixed', 'dialog']) checkFooter(theme, true, kind);
+        checkFooter(theme, false, 'standard');
+        win.collapse();
+        const frame = getComputedStyle(shell);
+        const height = head.offsetHeight + parseFloat(frame.borderTopWidth) + parseFloat(frame.borderBottomWidth);
+        assert(shell.offsetHeight === height && height === 34 && !footer.offsetHeight, theme + ' thin collapse');
+        assert(win._getCollapsedHeight() === height, theme + ' animation target');
+        win.expand();
+        checkLayout(theme + ' expanded');
+        sheet.remove();
+      }
+      for (const event of ['mouseenter', 'mousedown']) {
+        first.hostElement.addEventListener(event, () => {
+          result.textContent += ' ' + event + ' ' + size(first.hostElement);
+          checkLayout(event);
+        }, { once: true });
+      }
+      result.textContent += ' PASS ' + mode + ' ' + ui.Window.themes.length + ' themes';
+    } catch (error) {
+      result.textContent += ' FAIL ' + error.message;
+      throw error;
+    }
+  </script>
+</body>
+</html>

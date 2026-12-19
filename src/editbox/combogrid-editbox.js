@@ -1,5 +1,5 @@
-import { createComboBoxFactory } from './combo-editbox.js?v=20261030-combogrid-v1';
-import { createComboGridPopupFactory } from './combogrid-popup.js?v=20261030-combogrid-cell-v2';
+import { createComboBoxFactory } from './combo-editbox.js?v=20261218-combo-scroll-v1';
+import { createComboGridPopupFactory } from './combogrid-popup.js?v=20261218-combogrid-scroll-v1';
 
 //2026.10.30 by codex, Keep ComboBox data and value APIs while replacing only its dropdown renderer.
 export function createComboGridFactory(TextBox, definitions, FabGrid) {
@@ -7,6 +7,7 @@ export function createComboGridFactory(TextBox, definitions, FabGrid) {
 
   function ComboGrid(element, options) {
     if (!(this instanceof ComboGrid)) return new ComboGrid(element, options);
+    var hasIconWidth = options && Object.prototype.hasOwnProperty.call(options, 'iconWidth');
     options = Object.assign({}, ComboGrid.defaults, options || {}, {
       multiple: false,
       multiline: false,
@@ -14,6 +15,8 @@ export function createComboGridFactory(TextBox, definitions, FabGrid) {
       limitToList: true
     });
     if (options.openListText == null) delete options.openListText;
+    //2026.12.15 by codex, Let ComboBox apply its default width to the arrow only.
+    if (!hasIconWidth && options.iconWidth === ComboBox.defaults.iconWidth) delete options.iconWidth;
     ComboBox.call(this, element, options);
     var self = this;
     //2026.10.30 by codex, Keep the dropdown trigger at the right edge after the clear icon.
@@ -44,26 +47,13 @@ export function createComboGridFactory(TextBox, definitions, FabGrid) {
 
   ComboGrid.prototype = Object.create(ComboBox.prototype);
   ComboGrid.prototype.constructor = ComboGrid;
-  ComboGrid.prototype._bind = function() {
-    ComboBox.prototype._bind.call(this);
-    this._editor.removeEventListener('blur', this._onBlur);
-    var self = this;
-    this._onBlur = function() {
-      window.clearTimeout(self._blurTimer);
-      self._blurTimer = window.setTimeout(function() {
-        if (!self._destroyed && !self._shell.contains(document.activeElement) &&
-            !self._panel.contains(document.activeElement)) {
-          self._fixInput();
-          self.hidePanel();
-        }
-      }, 60);
-    };
-    this._editor.addEventListener('blur', this._onBlur);
-  };
   ComboGrid.prototype._renderPanel = function() {
     this._comboPopup.setLayout({ columns: this._options.columns || [] });
     ComboBox.prototype._renderPanel.call(this);
     this._panel.classList.add('fui-combogrid-panel');
+    if (this._options.focusable === false && this._comboPopup.grid) {
+      this._comboPopup.grid.root.tabIndex = -1;
+    }
   };
   ComboGrid.prototype._handleKeyDown = function(event) {
     ComboBox.prototype._handleKeyDown.call(this, event);
@@ -105,13 +95,11 @@ export function createComboGridFactory(TextBox, definitions, FabGrid) {
   };
   ComboGrid.prototype.scrollTo = function(value) {
     var index = this._filteredData.indexOf(this._findRow(value));
-    var grid = this._comboPopup.grid;
-    if (grid && index >= 0) grid.scrollIntoView(index);
+    if (index >= 0) this._comboPopup._scrollRowIntoView(index);
     return this;
   };
   ComboGrid.prototype.destroy = function() {
     if (this._destroyed) return;
-    window.clearTimeout(this._blurTimer);
     this._shell.removeEventListener('keydown', this._onShellKeyDown);
     this._shell.removeEventListener('keyup', this._stopKey);
     this._shell.removeEventListener('keypress', this._stopKey);

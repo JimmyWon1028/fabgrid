@@ -1,5 +1,9 @@
+import { DATE_POPUP_LUNAR_YEARS } from './date-popup-lunar.js?v=20261218-lunar-v1';
+
 var activeDatePopup = null;
-var datePopupLunarFormatters = {};
+var DATE_POPUP_LUNAR_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+var DATE_POPUP_LUNAR_MONTHS = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '冬月', '臘月'];
+var DATE_POPUP_MONTH_STARTS = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 var DATE_POPUP_THEMES = [
   'default',
   'bootstrap',
@@ -52,8 +56,16 @@ function cloneDatePopupDate(date) {
   return date instanceof Date && isFinite(date.getTime()) ? new Date(date.getTime()) : null;
 }
 
-function toDatePopupDateOnly(date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+//2026.12.18 by codex, Only standalone Calendar must bypass the Date constructor's 1900 offset for years 0-99.
+export function createDatePopupDay(embedded, year, month, day) {
+  if (!embedded || year < 0 || year >= 100) return new Date(year, month, day);
+  var date = new Date(2000, 0, 1);
+  date.setFullYear(year, month, day);
+  return date;
+}
+
+function toDatePopupDateOnly(date, embedded) {
+  return createDatePopupDay(embedded, date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 function isSameDatePopupDate(left, right) {
@@ -67,26 +79,31 @@ function padDatePopupNumber(value) {
   return value < 10 ? '0' + value : String(value);
 }
 
-function formatDatePopupIso(date) {
-  return date.getFullYear() + '-' +
+function formatDatePopupIso(date, embedded) {
+  var year = date.getFullYear();
+  return (embedded && year < 100 ? String(year).padStart(4, '0') : year) + '-' +
     padDatePopupNumber(date.getMonth() + 1) + '-' +
     padDatePopupNumber(date.getDate());
 }
 
-function parseDatePopupIso(value) {
+function parseDatePopupIso(value, embedded) {
   var parts = String(value || '').split('-');
   var date;
   if (parts.length !== 3) return null;
-  date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  date = createDatePopupDay(embedded, Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   return isFinite(date.getTime()) ? date : null;
 }
 
 function getDatePopupWeekNumber(date) {
   var current = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  if (this && this.embedded && date.getFullYear() < 100) {
+    current.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  }
   var day = current.getUTCDay() || 7;
   var yearStart;
   current.setUTCDate(current.getUTCDate() + 4 - day);
   yearStart = new Date(Date.UTC(current.getUTCFullYear(), 0, 1));
+  if (this && this.embedded && current.getUTCFullYear() < 100) yearStart.setUTCFullYear(current.getUTCFullYear());
   return Math.ceil((((current - yearStart) / 86400000) + 1) / 7);
 }
 
@@ -110,49 +127,46 @@ export function findDatePopupTheme(element) {
   return 'default';
 }
 
-function getDatePopupLunarFormatter(locale) {
-  var name = /^zh(?:-|_)?cn/i.test(locale || '') ? 'zh-CN' : 'zh-TW';
-  if (Object.prototype.hasOwnProperty.call(datePopupLunarFormatters, name)) {
-    return datePopupLunarFormatters[name];
-  }
-  try {
-    datePopupLunarFormatters[name] = new Intl.DateTimeFormat(
-      name + '-u-ca-chinese-nu-latn',
-      {
-        month: 'long',
-        day: 'numeric'
-      }
-    );
-  } catch (error) {
-    datePopupLunarFormatters[name] = null;
-  }
-  return datePopupLunarFormatters[name];
+function datePopupLeapYear(year) {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
 export function formatDatePopupLunarText(date, locale) {
-  var formatter = getDatePopupLunarFormatter(locale);
-  var parts;
-  var month = '';
-  var day = 0;
-  var index;
-  if (!formatter || !(date instanceof Date) || !isFinite(date.getTime())) {
-    return '';
+  if (!(date instanceof Date) || !isFinite(date.getTime())) return '';
+  //2026.12.18 by codex, Use civil date components only. Elapsed local time can cross DST or time zone boundaries.
+  var year = date.getFullYear();
+  var month = date.getMonth();
+  var day = DATE_POPUP_MONTH_STARTS[month] + date.getDate() - 1;
+  var index = year * 4;
+  var digits = DATE_POPUP_LUNAR_DIGITS;
+  if (year < 0 || index >= DATE_POPUP_LUNAR_YEARS.length) return '';
+  if (month > 1 && datePopupLeapYear(year)) day += 1;
+  if (day < digits.indexOf(DATE_POPUP_LUNAR_YEARS[index])) {
+    if (!year) return '';
+    year -= 1;
+    index -= 4;
+    day += datePopupLeapYear(year) ? 366 : 365;
   }
-  try {
-    parts = formatter.formatToParts(date);
-    for (index = 0; index < parts.length; index += 1) {
-      if (parts[index].type === 'month') month = parts[index].value;
-      if (parts[index].type === 'day') day = parseInt(parts[index].value, 10) || 0;
+  day -= digits.indexOf(DATE_POPUP_LUNAR_YEARS[index]);
+  var record = digits.indexOf(DATE_POPUP_LUNAR_YEARS[index + 1]) * 4096 +
+    digits.indexOf(DATE_POPUP_LUNAR_YEARS[index + 2]) * 64 +
+    digits.indexOf(DATE_POPUP_LUNAR_YEARS[index + 3]);
+  var leap = record >> 13;
+  var length;
+  for (month = 0; month < (leap ? 13 : 12); month += 1) {
+    length = 29 + ((record >> month) & 1);
+    if (day < length) {
+      if (day !== 0) return DATE_POPUP_LUNAR_DAYS[day + 1];
+      var simplified = /^zh(?:-|_)?cn/i.test(locale || '');
+      var name = DATE_POPUP_LUNAR_MONTHS[leap && month >= leap ? month - 1 : month];
+      if (simplified && name === '冬月') name = '十一月';
+      if (simplified && name === '臘月') name = '腊月';
+      if (leap && month === leap) name = (simplified ? '闰' : '閏') + name;
+      return name + ' ' + DATE_POPUP_LUNAR_DAYS[1];
     }
-  } catch (error) {
-    return '';
+    day -= length;
   }
-  if (!DATE_POPUP_LUNAR_DAYS[day]) {
-    return '';
-  }
-  return day === 1 ?
-    month + ' ' + DATE_POPUP_LUNAR_DAYS[day] :
-    DATE_POPUP_LUNAR_DAYS[day];
+  return '';
 }
 
 function DatePopupController(popup) {
@@ -244,6 +258,7 @@ DatePopup.defaults = {
   weeks: ['S', 'M', 'T', 'W', 'T', 'F', 'S'],
   months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
   buttons: null,
+  closeOnSelect: true,
   calendarMode: 'days',
   sharedCalendar: null,
   validator: null,
@@ -434,7 +449,8 @@ DatePopup.prototype._bind = function() {
   this._onPanelChange = function(event) {
     var input = event.target.closest('.fui-calendar-menu-year');
     if (!input) return;
-    self.viewDate = new Date(
+    self.viewDate = createDatePopupDay(
+      self.options.embedded,
       Math.max(1, Math.min(9999, parseInt(input.value, 10) || self.viewDate.getFullYear())),
       self.viewDate.getMonth(),
       1
@@ -531,9 +547,10 @@ DatePopup.prototype.setValue = function(selectedDate, viewDate) {
 DatePopup.prototype.render = function() {
   var year = this.viewDate.getFullYear();
   var month = this.viewDate.getMonth();
-  var first = new Date(year, month, 1);
+  var first = createDatePopupDay(this.options.embedded, year, month, 1);
   var offset = (first.getDay() - this.options.firstDay + 7) % 7;
-  var cursor = new Date(year, month, 1 - offset);
+  var previousWeek = this.options.embedded && this.options.showPreviousWeek && offset === 0;
+  var cursor = createDatePopupDay(this.options.embedded, year, month, 1 - (previousWeek ? 7 : offset));
   var today = toDatePopupDateOnly(new Date());
   var table = document.createElement('table');
   var head = document.createElement('thead');
@@ -548,11 +565,26 @@ DatePopup.prototype.render = function() {
   var solar;
   var lunar;
   var lunarText;
+  var holidays;
+  var remark;
+  var remarkText;
   var ariaLabel;
   var formatted;
   var styleValue;
   var classValue;
   var styleKey;
+  //2026.12.17 by codex, Match local calendar dates without parsing user input as timestamps or HTML.
+  if (this.options.embedded) {
+    if (Array.isArray(this.options.holidays)) {
+      holidays = new Map();
+      this.options.holidays.forEach(function(item) {
+        if (item && /^\d{8}$/.test(item.dt)) {
+          holidays.set(String(item.dt), item.rem == null ? '' : String(item.rem).trim());
+        }
+      });
+    }
+    this.calendar.classList.toggle('fui-calendar-has-holidays', !!holidays);
+  }
   this.calendar.classList.toggle(
     'fui-calendar-show-lunar',
     this.options.showLunar && this.options.calendarMode === 'days'
@@ -585,7 +617,7 @@ DatePopup.prototype.render = function() {
       row.appendChild(cell);
     }
     for (dayIndex = 0; dayIndex < 7; dayIndex += 1) {
-      date = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
+      date = toDatePopupDateOnly(cursor, this.options.embedded);
       valid = this.options.validator.call(this.options.validatorContext, date);
       cell = document.createElement('td');
       button = document.createElement('button');
@@ -619,23 +651,35 @@ DatePopup.prototype.render = function() {
           if (name) cell.classList.add(name);
         });
       }
-      if (this.options.showLunar) {
+      if (this.options.showLunar || holidays) {
         solar = document.createElement('span');
-        lunar = document.createElement('span');
-        lunarText = formatDatePopupLunarText(date, this.options.locale);
         solar.className = 'fui-calendar-solar';
         solar.textContent = formatted == null ? '' : String(formatted);
-        lunar.className = 'fui-calendar-lunar';
-        lunar.textContent = lunarText;
         button.appendChild(solar);
-        button.appendChild(lunar);
       } else {
         button.textContent = formatted == null ? '' : String(formatted);
-        lunarText = '';
       }
-      button.setAttribute('data-date', formatDatePopupIso(date));
-      ariaLabel = formatDatePopupIso(date);
-      if (lunarText) ariaLabel += ' ' + lunarText;
+      ariaLabel = formatDatePopupIso(date, this.options.embedded);
+      button.setAttribute('data-date', ariaLabel);
+      if (holidays) {
+        remarkText = holidays.get(ariaLabel.replace(/-/g, ''));
+        if (remarkText !== undefined) button.classList.add('fui-calendar-holiday');
+      }
+      if (this.options.showLunar) {
+        lunar = document.createElement('span');
+        lunarText = formatDatePopupLunarText(date, this.options.locale);
+        lunar.className = 'fui-calendar-lunar';
+        lunar.textContent = lunarText;
+        button.appendChild(lunar);
+        if (lunarText) ariaLabel += ' ' + lunarText;
+      }
+      if (remarkText) {
+        remark = document.createElement('span');
+        remark.className = 'fui-calendar-remark';
+        remark.textContent = remarkText;
+        button.appendChild(remark);
+        ariaLabel += ' ' + remarkText;
+      }
       button.setAttribute('aria-label', ariaLabel);
       if (date.getMonth() !== month) button.classList.add('fui-calendar-other-month');
       if (date.getDay() === 0) button.classList.add('fui-calendar-sunday');
@@ -645,7 +689,7 @@ DatePopup.prototype.render = function() {
         button.classList.add('fui-calendar-selected');
         button.setAttribute('aria-selected', 'true');
       }
-      if (!valid) {
+      if (!valid || (this.options.embedded && date.getFullYear() < 1)) {
         button.disabled = true;
         button.classList.add('fui-calendar-disabled');
       }
@@ -715,7 +759,7 @@ DatePopup.prototype._renderMonthMenu = function() {
     }
     if (!this.options.validator.call(
       this.options.validatorContext,
-      new Date(this.viewDate.getFullYear(), index, 1)
+      createDatePopupDay(this.options.embedded, this.viewDate.getFullYear(), index, 1)
     )) {
       button.disabled = true;
       button.classList.add('fui-calendar-menu-month-disabled');
@@ -763,24 +807,22 @@ DatePopup.prototype._handleClick = function(event) {
   var month = event.target.closest('[data-month]');
   var footer = event.target.closest('[data-button-index]');
   var yearInput;
+  var targetYear;
+  var targetMonth;
   var descriptor;
   if (yearNav) {
     yearInput = this.calendarMenu.querySelector('.fui-calendar-menu-year');
-    this.viewDate = new Date(
-      (parseInt(yearInput.value, 10) || this.viewDate.getFullYear()) +
-        Number(yearNav.getAttribute('data-year-offset')),
-      this.viewDate.getMonth(),
-      1
-    );
+    targetYear = (parseInt(yearInput.value, 10) || this.viewDate.getFullYear()) +
+      Number(yearNav.getAttribute('data-year-offset'));
+    if (this.options.embedded && targetYear < 1) return;
+    this.viewDate = createDatePopupDay(this.options.embedded, targetYear, this.viewDate.getMonth(), 1);
     this.render();
     return;
   }
   if (nav) {
-    this.viewDate = new Date(
-      this.viewDate.getFullYear(),
-      this.viewDate.getMonth() + Number(nav.getAttribute('data-month-offset')),
-      1
-    );
+    targetMonth = this.viewDate.getMonth() + Number(nav.getAttribute('data-month-offset'));
+    if (this.options.embedded && this.viewDate.getFullYear() === 1 && targetMonth < 0) return;
+    this.viewDate = createDatePopupDay(this.options.embedded, this.viewDate.getFullYear(), targetMonth, 1);
     this.render();
     return;
   }
@@ -793,7 +835,8 @@ DatePopup.prototype._handleClick = function(event) {
   }
   if (month) {
     yearInput = this.calendarMenu.querySelector('.fui-calendar-menu-year');
-    this.viewDate = new Date(
+    this.viewDate = createDatePopupDay(
+      this.options.embedded,
       parseInt(yearInput.value, 10) || this.viewDate.getFullYear(),
       Number(month.getAttribute('data-month')),
       1
@@ -809,7 +852,7 @@ DatePopup.prototype._handleClick = function(event) {
     return;
   }
   if (day && !day.disabled) {
-    this.select(parseDatePopupIso(day.getAttribute('data-date')));
+    this.select(parseDatePopupIso(day.getAttribute('data-date'), this.options.embedded));
     return;
   }
   if (!footer) return;
@@ -831,7 +874,7 @@ DatePopup.prototype.select = function(date) {
   var value = cloneDatePopupDate(date);
   var oldValue = cloneDatePopupDate(this.selectedDate);
   if (!value || !this.options.validator.call(this.options.validatorContext, value)) return this;
-  this.selectedDate = toDatePopupDateOnly(value);
+  this.selectedDate = toDatePopupDateOnly(value, this.options.embedded);
   this.viewDate = cloneDatePopupDate(this.selectedDate);
   this.render();
   if (typeof this.options.onSelect === 'function') {
@@ -845,7 +888,7 @@ DatePopup.prototype.select = function(date) {
       this
     );
   }
-  if (this.visible && !this.options.embedded) this.hide();
+  if (this.visible && !this.options.embedded && this.options.closeOnSelect !== false) this.hide();
   return this;
 };
 
@@ -856,8 +899,9 @@ DatePopup.prototype.moveTo = function(date) {
     this.selectedDate = null;
     this.viewDate = toDatePopupDateOnly(new Date());
   } else {
-    value = toDatePopupDateOnly(value);
+    value = toDatePopupDateOnly(value, this.options.embedded);
     if (!this.options.validator.call(this.options.validatorContext, value)) return this;
+    if (this.options.embedded && this.options.calendarMode === 'days') this.menuVisible = false;
     this.selectedDate = value;
     this.viewDate = cloneDatePopupDate(value);
   }
@@ -938,6 +982,7 @@ DatePopup.prototype.handleKeyDown = function(event) {
     if (key === 'PageUp') current.setMonth(current.getMonth() - 1);
     if (key === 'PageDown') current.setMonth(current.getMonth() + 1);
   }
+  if (this.options.embedded && current.getFullYear() < 1) return true;
   this.viewDate = current;
   this.render();
   return true;
@@ -945,17 +990,26 @@ DatePopup.prototype.handleKeyDown = function(event) {
 
 DatePopup.prototype.show = function() {
   var openClassHost;
+  var ancestor;
+  var level;
   if (this.options.embedded) return this;
   if (this.destroyed || this.visible) return this;
   if (activeDatePopup && activeDatePopup !== this) activeDatePopup.hide();
   this._normalizeOptions();
   this._applyThemeClasses();
-  if (this.sharedCalendarState) this.panel.insertBefore(this.calendar, this.buttonBar);
+  if (this.sharedCalendarState) this.panel.insertBefore(this.calendar, this.panel.firstChild);
   this.calendar.__fabuiDatePopupOwner = this;
   this.menuVisible = this.options.calendarMode === 'months';
   this.render();
   this.visible = true;
   this.panel.hidden = false;
+  //2026.12.16 by codex, Keep the page-level picker above its host window.
+  this.panel.style.removeProperty('z-index');
+  level = parseInt(window.getComputedStyle(this.panel).zIndex, 10) || 0;
+  for (ancestor = resolveDatePopupElement(this.options.anchor); ancestor; ancestor = ancestor.parentElement) {
+    level = Math.max(level, (parseInt(window.getComputedStyle(ancestor).zIndex, 10) || 0) + 1);
+  }
+  this.panel.style.zIndex = String(level);
   this._bindOpenEvents();
   this._startThemeObserver();
   activeDatePopup = this;

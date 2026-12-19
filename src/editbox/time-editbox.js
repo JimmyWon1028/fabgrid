@@ -72,11 +72,6 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
     return false;
   }
 
-  function cssSize(value, fallback) {
-    if (value == null || value === '') return fallback + 'px';
-    return typeof value === 'number' ? value + 'px' : String(value);
-  }
-
   function TimeBox(element, options) {
     var sourceValue;
     var textBoxOptions;
@@ -118,6 +113,7 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
       onChange: null
     });
     this._textbox = new TextBox(this._source, textBoxOptions);
+    if (textBoxOptions.clearButton) this._textbox._onClearButton = this.clear.bind(this);
     this._editor = this._textbox.textbox();
     if (editorDefinition && editorDefinition.className) {
       editorDefinition.className.split(/\s+/).forEach(function(className) {
@@ -158,33 +154,10 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
   };
 
   TimeBox.prototype._buildSpinner = function() {
-    var addon;
-    var spinner;
-    var increaseButton;
-    var decreaseButton;
     if (!this._options.spinner) return;
-    addon = this._options.spinner === 'left' ? this._textbox._beforeAddon : this._textbox._afterAddon;
-    spinner = document.createElement('span');
-    increaseButton = document.createElement('button');
-    decreaseButton = document.createElement('button');
-    spinner.className = 'fui-numberbox-spinner fui-timebox-spinner fui-numberbox-spinner-' + this._options.spinner;
-    spinner.style.width = cssSize(this._options.iconWidth, 28);
-    spinner.style.flexBasis = cssSize(this._options.iconWidth, 28);
-    increaseButton.type = 'button';
-    increaseButton.className = 'fui-numberbox-spinner-button fui-numberbox-spinner-up';
-    increaseButton.title = this._options.increaseValueText;
-    increaseButton.setAttribute('aria-label', this._options.increaseValueText);
-    decreaseButton.type = 'button';
-    decreaseButton.className = 'fui-numberbox-spinner-button fui-numberbox-spinner-down';
-    decreaseButton.title = this._options.decreaseValueText;
-    decreaseButton.setAttribute('aria-label', this._options.decreaseValueText);
-    spinner.appendChild(increaseButton);
-    spinner.appendChild(decreaseButton);
-    if (this._options.spinner === 'left') addon.insertBefore(spinner, addon.firstChild);
-    else addon.appendChild(spinner);
-    this._spinner = spinner;
-    this._increaseButton = increaseButton;
-    this._decreaseButton = decreaseButton;
+    this._spinner = this._textbox._createSpinner(this._options, 'fui-timebox-spinner');
+    this._increaseButton = this._spinner.firstChild;
+    this._decreaseButton = this._spinner.lastChild;
     this._updateSpinnerState();
   };
 
@@ -229,6 +202,7 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
 
   TimeBox.prototype._handleKeyDown = function(event) {
     var key = event.key;
+    if (this._options.readonly || this._options.disabled) return;
     if (key === 'Enter') {
       event.preventDefault();
       this.fix();
@@ -239,7 +213,7 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
       this._spin(key === 'ArrowUp' ? 1 : -1, this._getActiveSegment());
       return;
     }
-    if ((key === 'Backspace' || key === 'Delete') && editorDefinition && typeof editorDefinition.handleDelete === 'function') {
+    if (!this._editor.readOnly && (key === 'Backspace' || key === 'Delete') && editorDefinition && typeof editorDefinition.handleDelete === 'function') {
       event.preventDefault();
       editorDefinition.handleDelete(this._editor, key, this._options);
       this._syncLiveValue(true);
@@ -264,6 +238,7 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
         editorDefinition.getCaretPosition(formatted, rawIndex) : Math.min(caret, formatted.length);
       this._editor.setSelectionRange(nextCaret, nextCaret);
     }
+    this._textbox._updateClearButton();
     this._source.value = this._getDataValue(formatted);
     this._options.value = this._source.value;
     this._syncValidity(formatted);
@@ -307,7 +282,7 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
       nextValue = this._editor.value || '00:00';
     }
     this.setValue(nextValue);
-    this._editor.focus();
+    if (this._options.focusable !== false) this._editor.focus();
     this._selectSegment(segment);
     return this;
   };
@@ -359,6 +334,25 @@ export function createTimeBoxFactory(TextBox, editorDefinitions) {
 
   TimeBox.prototype.getText = function() {
     return this._editor.value;
+  };
+
+  TimeBox.prototype.setMask = function(mask, autoUnmask) {
+    var self = this;
+    var next = mask == null ? timeDefaults.mask : String(mask);
+    var previous = this._options.mask;
+    var text = this.getText();
+    if (next !== normalizeMask(next)) throw new RangeError('Unsupported time mask.');
+    if (next !== previous && next === '99:99' && text.length > next.length) {
+      if (text.slice(next.length) !== ':00') throw new RangeError('The mask cannot represent the current time.');
+      text = text.slice(0, next.length);
+    }
+    if (next !== previous && next === '99:99:99' && this.getTime()) text += ':00';
+    this._textbox._preserveSelection(function() {
+      self._options.mask = next;
+      if (autoUnmask !== undefined) self._options.autoUnmask = autoUnmask === true;
+      self.setValue(text, true);
+    }, previous, next);
+    return this;
   };
 
   TimeBox.prototype.setText = function(value) {

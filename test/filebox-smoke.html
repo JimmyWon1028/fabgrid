@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>FileBox source smoke</title>
-  <link rel="stylesheet" href="../src/fabui.css?v=20260719-filebox-v1">
+  <link rel="stylesheet" href="../src/fabui.css?v=20261216-editbox-overlay-v1">
 </head>
 <body class="fg-theme-default">
   <form id="filebox-smoke-form">
@@ -11,7 +11,9 @@
   </form>
   <pre id="result">{"complete":false}</pre>
   <script type="module">
-    import fabui from '../src/fabui.js?v=20260719-filebox-v1';
+    import fabui from '../src/fabui.js?v=20261216-editbox-overlay-v1';
+    window.fabui = fabui;
+    await import('../src/locales/fabui-locale.zh-TW.js');
 
     var input = document.getElementById('filebox-smoke');
     var form = document.getElementById('filebox-smoke-form');

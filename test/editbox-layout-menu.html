@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>FabUI EditBox / Layout / Menu</title>
+</head>
+<body>
+  <form id="form">
+    <input name="stamp" required value="2024-02-29 13:14:15">
+    <input name="day" value="2024-02-29">
+  </form>
+  <div id="outer"><div data-region="center"><div id="inner"></div></div></div>
+  <div id="menu">
+    <div>未<span>過帳</span></div>
+    <div data-icon-cls="icon-add"><span data-i18n="add"></span>(F3)</div>
+    <div disabled="true"><span>刪除明細</span>(F4)</div>
+    <div class="menu-sep"></div>
+    <div>前<span>甲<span>乙</span></span><span>丙</span>後<div><div>子選單</div></div></div>
+    <div>純文字</div>
+  </div>
+  <pre id="result">Running</pre>
+  <script type="module">
+    const result = document.querySelector('#result');
+    const min = new URLSearchParams(location.search).has('min');
+    let count = 0;
+    function check(test, name) {
+      if (!test) throw new Error(name);
+      count++;
+    }
+    function key(target, key, extra) {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }));
+    }
+    function type(target, value) {
+      target.value = value;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function load(url) {
+      return new Promise((resolve, reject) => {
+        const css = url.endsWith('.css');
+        const node = document.createElement(css ? 'link' : 'script');
+        if (css) {
+          node.rel = 'stylesheet';
+          node.href = url;
+        } else node.src = url;
+        node.onload = () => resolve(node);
+        node.onerror = () => reject(new Error(url));
+        document.head.appendChild(node);
+      });
+    }
+    try {
+      await load(min ? '../dist/fabui.min.css' : '../src/fabui.css');
+      if (min) await load('../dist/fabui.min.js');
+      else window.fabui = (await import('../src/fabui.js')).default;
+      const ui = window.fabui;
+      ui.setConfig({ input: { focusBackgroundColor: '#befcff' } });
+      const changes = [];
+      const common = { width: 260, clearButton: true, icons: [{ iconCls: 'icon-refwin' }] };
+      const stamp = new ui.EditBox('[name=stamp]', {
+        ...common, type: 'datetimebox', onChange: (value, old) => changes.push([value, old])
+      });
+      const day = new ui.EditBox('[name=day]', { ...common, editor: 'date' });
+      const form = new ui.Form('#form');
+      const editor = stamp.textbox();
+      const panel = stamp.panel();
+      const spinner = panel.querySelector('.fui-timebox .fui-textbox-text');
+      const start = '2024/02/29 13:14:15';
+      check(stamp.getValue() === start && !changes.length && form.validate(), 'initial value');
+      await load(min ? '../dist/locales/fabui-locale.zh-TW.min.js' : '../src/locales/fabui-locale.zh-TW.js');
+      check(panel.textContent.includes('確定') && spinner.getAttribute('aria-label') === '時間', 'locale');
+      const bg = node => getComputedStyle(node).backgroundColor;
+      function appearance(box) {
+        const input = box.textbox();
+        const shell = input.parentNode;
+        return [shell.offsetWidth, shell.offsetHeight, bg(shell), bg(input), bg(input.nextElementSibling),
+          bg(box.getIcon(0)), bg(box.getIcon(1)), bg(box.getIcon(2)), box.getIcon(1).offsetWidth].join('|');
+      }
+      for (const state of ['normal', 'focus', 'readonly', 'disabled']) {
+        const values = [day, stamp].map(box => {
+          if (state === 'focus') box.focus();
+          if (state === 'readonly') box.readonly(true).focus();
+          if (state === 'disabled') box.readonly(false).disable();
+          const style = appearance(box);
+          if (state === 'focus') {
+            check(bg(box.textbox()) === 'rgb(190, 252, 255)' && bg(box.textbox().nextElementSibling) === bg(box.textbox()), 'focus background');
+            check([0, 2].every(i => bg(box.getIcon(i)) === 'rgba(0, 0, 0, 0)') &&
+              bg(box.getIcon(1)) === 'rgb(224, 236, 255)' &&
+              [0, 1, 2].every(i => getComputedStyle(box.getIcon(i)).opacity === '0.6'), 'translucent icons');
+          }
+          if (state === 'readonly') check(bg(box.textbox().parentNode) === 'rgb(226, 226, 226)', 'readonly fill');
+          box.textbox().blur();
+          return style;
+        });
+        check(values[0] === values[1], state + ' ' + values);
+      }
+      stamp.enable();
+      day.enable();
+      stamp.focus();
+      key(editor, 'F4');
+      check(bg(stamp.getIcon(1)) === 'rgb(224, 236, 255)' && getComputedStyle(stamp.getIcon(1)).opacity === '0.6', 'open picker keeps trigger fill');
+      panel.querySelector('[data-date="2024-02-28"]').click();
+      type(spinner, '19:22:33');
+      check(!panel.hidden && stamp.getValue() === start && changes.length === 0, 'pending choice');
+      key(spinner, 'Escape');
+      check(panel.hidden && stamp.getValue() === start, 'escape');
+      key(editor, 'ArrowDown', { altKey: true });
+      key(editor, 'ArrowLeft');
+      key(editor, 'Tab');
+      check(document.activeElement === spinner && spinner.value === '13:14:15', 'tab to time');
+      type(spinner, '19:22:33');
+      spinner.setSelectionRange(7, 7);
+      key(spinner, 'ArrowUp');
+      key(spinner, 'Enter');
+      editor.blur();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      check(panel.hidden && stamp.getValue() === '2024/02/28 19:22:34' && changes.length === 1 && changes[0][1] === start, 'single commit ' + JSON.stringify(changes));
+      stamp.showPanel();
+      panel.querySelector('[data-date="2024-02-26"]').click();
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      check(panel.hidden && stamp.getDate().getDate() === 28 && changes.length === 1, 'outside cancel');
+      stamp.showPanel();
+      panel.querySelector('[data-date="2024-02-25"]').click();
+      panel.querySelector('[data-button-index="1"]').click();
+      check(stamp.getValue() === '2024/02/25 19:22:34' && changes.length === 2, 'ok');
+      type(editor, '2023/02/29 14:12:12');
+      key(editor, 'Enter');
+      check(!form.validate() && editor.value.includes('2023') && changes.length === 2, 'invalid date preserved');
+      type(editor, '2024/02/29 24:00:00');
+      check(!form.validate(), 'invalid time');
+      type(editor, '2024/02/29 00:01:02');
+      key(editor, 'Enter');
+      check(form.validate() && changes.length === 3, 'manual change');
+      form.load({ stamp: '2026-03-04 05:06:07' });
+      check(stamp.getValue() === '2026/03/04 05:06:07' && changes.length === 3, 'silent load ' + stamp.getValue() + ' ' + changes.length);
+      stamp.setValue(stamp.getValue()).fix();
+      check(changes.length === 3, 'same value');
+      form.clear();
+      check(!stamp.getValue() && !form.validate() && changes.length === 4, 'clear required');
+      form.reset();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      check(stamp.getValue() === start && form.validate() && changes.length === 5, 'reset ' + JSON.stringify(changes));
+      const listeners = new Set();
+      const watch = (target, method, add) => {
+        const original = target[method];
+        target[method] = function(type, fn, options) {
+          if (['keydown', 'mousedown', 'resize', 'scroll'].includes(type)) {
+            if (add) listeners.add(fn);
+            else listeners.delete(fn);
+          }
+          return original.call(this, type, fn, options);
+        };
+        return () => { delete target[method]; };
+      };
+      const restore = [document, window].flatMap(target => [
+        watch(target, 'addEventListener', true), watch(target, 'removeEventListener', false)
+      ]);
+      for (let i = 0; i < 10; i++) {
+        stamp.showPanel();
+        check(listeners.size >= 3, 'popup listeners attached');
+        stamp.hidePanel();
+        check(!listeners.size, 'popup listeners removed');
+      }
+      check(document.querySelectorAll('.fui-datetime-panel').length === 1 && panel.hidden, 'reopen');
+      const input = document.createElement('input');
+      document.body.appendChild(input);
+      const minutes = new ui.EditBox(input, { editor: 'datetime', showSeconds: false, format: 'yyyy-MM-dd HH:mm' });
+      minutes.setValue('2026-12-15 12:34:59').showPanel();
+      check(minutes.getValue() === '2026-12-15 12:34' && minutes.panel().querySelector('.fui-timebox .fui-textbox-text').value === '12:34', 'minutes');
+      const removed = minutes.panel();
+      minutes.dispose();
+      check(!removed.isConnected && !ui.EditBox.getControl(input), 'dispose while open');
+      check(!listeners.size, 'dispose listeners');
+      restore.forEach(fn => fn());
+      input.remove();
+      day.showPanel();
+      day.panel().querySelector('[data-date="2024-02-28"]').click();
+      check(day.panel().hidden && day.getValue() === '2024-02-28', 'DateBox still commits on day click');
+      stamp.showPanel().readonly(true);
+      key(editor, 'F4');
+      check(panel.hidden && stamp.getValue() === start, 'readonly closes and blocks keyboard');
+      stamp.readonly(false);
+      const values = { text: 'abc', number: '0', date: '2026-03-04', datetime: start, time: '13:00', combo: 'A', color: '#000000' };
+      for (const [kind, value] of Object.entries(values)) {
+        let actions = 0;
+        const field = document.createElement('input');
+        field.name = kind;
+        form.hostElement.appendChild(field);
+        const box = new ui.EditBox(field, {
+          editor: kind, clearButton: true, editable: kind !== 'combo',
+          icons: [
+            { text: 'A', allowWhenReadonly: true, onClick: () => actions++ },
+            { text: 'B', onClick: () => actions += 10 },
+            { text: 'C', disabled: true, allowWhenReadonly: true, onClick: () => actions += 100 }
+          ],
+          data: [{ value: 'A', text: 'Alpha' }], valueField: 'value', textField: 'text'
+        });
+        const clear = box.textbox().parentNode.querySelector('.fui-textbox-clear-icon');
+        const visible = () => getComputedStyle(clear).visibility !== 'hidden';
+        const x = () => box.getIcon(0).getBoundingClientRect().left;
+        const initial = x();
+        check(!visible(), kind + ' empty');
+        form.load({ [kind]: value });
+        check(visible() && clear.getBoundingClientRect().left < x() && x() === initial, kind + ' position');
+        box.readonly(true).showPanel();
+        box.getIcon(0).click();
+        box.getIcon(1).click();
+        box.getIcon(2).click();
+        clear.click();
+        check(!visible() && box.textbox().readOnly && actions === 1 && (!box.panel() || box.panel().hidden), kind + ' readonly');
+        box.disable().readonly(false);
+        box.getIcon(0).click();
+        check(!visible() && actions === 1 && box.getIcon(0).disabled, kind + ' disabled');
+        box.enable();
+        box.getIcon(1).click();
+        check(visible() && x() === initial && actions === 11 && box.getIcon(2).disabled, kind + ' restore');
+        if (kind === 'combo') {
+          box.getIcon(3).click();
+          check(box.textbox().readOnly && !box.panel().hidden, 'select-only combo');
+          box.hidePanel();
+        }
+        clear.click();
+        check(!visible() && box.getValue() === '', kind + ' clear');
+        box.setValue(value).clear();
+        check(!visible(), kind + ' clear API');
+        box.dispose();
+        field.remove();
+      }
+      for (const theme of ui.EditBox.themes) {
+        const style = await load(min ? '../dist/theme/fabui.' + theme + '.min.css' : '../src/theme/fabgrid.' + theme + '.css');
+        day.focus();
+        const reference = appearance(day);
+        stamp.focus();
+        check(reference === appearance(stamp), theme + ' DateBox parity');
+        check(bg(editor) === bg(editor.nextElementSibling) && bg(editor) !== 'rgba(0, 0, 0, 0)' &&
+          [0, 2].every(i => bg(stamp.getIcon(i)) === 'rgba(0, 0, 0, 0)') &&
+          getComputedStyle(stamp.getIcon(1)).opacity === '0.6', theme + ' icon focus');
+        style.remove();
+      }
+      form.hostElement.style.cssText = 'position:relative;z-index:200000';
+      stamp.showPanel();
+      check(Number(getComputedStyle(panel).zIndex) > 200000, 'panel above owner');
+      stamp.hidePanel();
+      form.hostElement.removeAttribute('style');
+      const host = document.querySelector('#outer');
+      const layout = new ui.Layout(host, {
+        width: 1000, height: 700, includeSplitSize: true, animate: false,
+        regions: {
+          north: { height: 314, split: true }, south: { height: 80, split: true, splitSize: 8 },
+          west: { width: 400, minWidth: 400, split: true }, east: { width: 140, split: true, splitSize: 7 }
+        }
+      });
+      const inner = new ui.Layout('#inner', {
+        fit: true, includeSplitSize: true, animate: false,
+        regions: { west: { width: 100, split: true, splitSize: 6 }, center: {} }
+      });
+      const center = layout.panel('center').panel();
+      check(center.offsetLeft === 400 && center.offsetTop === 314, 'inclusive center');
+      for (const [edge, expected] of Object.entries({ north: 309, south: 72, west: 395, east: 133 })) {
+        const vertical = edge === 'north' || edge === 'south';
+        const sign = edge === 'north' || edge === 'west' ? 1 : -1;
+        const size = () => layout.panel(edge).panel()[vertical ? 'offsetHeight' : 'offsetWidth'];
+        const splitter = host.querySelector(':scope > .fui-layout-splitter-' + edge);
+        check(size() === expected, edge + ' initial ' + size());
+        for (let i = 0; i < 3; i++) {
+          const pointer = (target, name, delta) => target.dispatchEvent(new PointerEvent(name, {
+            bubbles: true, pointerId: 1, clientX: delta, clientY: delta, button: 0
+          }));
+          pointer(splitter, 'pointerdown', 100);
+          pointer(document, 'pointermove', 100 + sign * 10);
+          pointer(document, 'pointerup', 100 + sign * 10);
+          check(size() === expected + 10, edge + ' drag ' + size());
+          key(splitter, vertical ? (sign === 1 ? 'ArrowUp' : 'ArrowDown') : (sign === 1 ? 'ArrowLeft' : 'ArrowRight'));
+          layout.collapse(edge);
+          check(splitter.hidden, edge + ' collapse');
+          layout.expand(edge);
+          layout.resize({ width: 1200, height: 800 });
+          layout.resize({ width: 1000, height: 700 });
+          check(size() === expected, edge + ' drift');
+        }
+      }
+      layout.unsplit('west');
+      check(layout.panel('west').panel().offsetWidth === 400 && center.offsetLeft === 399, 'unsplit shared border');
+      layout.split('west');
+      check(layout.panel('west').panel().offsetWidth === 395 && center.offsetLeft === 400, 'split');
+      layout.panel('center').maximize();
+      inner.resize();
+      check(inner.panel('west').panel().offsetWidth === 94, 'nested maximize');
+      layout.panel('center').restore();
+      inner.resize();
+      check(inner.panel('center').panel().offsetLeft === 100 && center.offsetLeft === 400 && center.offsetTop === 314, 'nested restore');
+      inner.dispose();
+      layout.dispose();
+      host.remove();
+      document.querySelector('[data-i18n]').textContent = '新增明細';
+      const clicked = [];
+      const menu = new ui.Menu('#menu', { onClick: item => clicked.push(item.text) });
+      check(menu.findItem('未過帳') && menu.findItem('純文字'), 'prefix and plain');
+      check(menu.findItem('前甲乙丙後').children[0].text === '子選單' && menu.items[3].separator, 'nested menu');
+      const add = menu.findItem('新增明細(F3)');
+      check(add.iconCls === 'icon-add' && add.textElement.textContent === add.text, 'suffix and icon');
+      menu.show({ left: 0, top: 0 });
+      menu.findItem('刪除明細(F4)').target.click();
+      add.target.click();
+      check(clicked.join() === add.text, 'disabled and click ' + clicked);
+      menu.appendItem({ text: 'JavaScript' });
+      check(menu.findItem('JavaScript'), 'JS menu');
+      menu.dispose();
+      result.textContent = 'PASS ' + count + (min ? ' min' : ' source');
+      stamp.focus();
+    } catch (error) {
+      result.textContent = 'FAIL ' + count + ' ' + error.stack;
+      console.error(error);
+    }
+  </script>
+</body>
+</html>

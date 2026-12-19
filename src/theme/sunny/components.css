@@ -66,23 +66,6 @@
   --fui-control-icon: #fff;
 }
 
-:root .fui-accordion {
-  --fui-accordion-arrows: url('./images/accordion_arrows.png');
-}
-
-:root .fui-accordion .fui-accordion-toggle {
-  background-image: url('./images/accordion_arrows.png');
-}
-
-:root .fui-panel,
-:root .fui-window {
-  --fui-panel-tools: url('./images/panel_tools.png');
-}
-
-:root .fui-layout {
-  --fui-layout-arrows: url('./images/layout_arrows.png');
-}
-
 :root .fui-layout {
   --fui-layout-splitter: #a69e8d;
   --fui-layout-splitter-active: #817865;
@@ -93,12 +76,11 @@
 }
 
 :root .fui-menu {
-  --fui-menu-bg: #fff9e5;
-  --fui-menu-border: #494437;
-  --fui-menu-divider: #feeebd;
+  --fui-menu-border: #aaaaaa;
   --fui-menu-hover-bg: #ffdd57;
-  --fui-menu-hover-border: #817865;
-  --fui-menu-text: #000000;
+  --fui-menu-hover-border: #a45b13;
+  --fui-menu-text: #4c3000;
+  --fui-menu-shadow: #ababab;
 }
 
 :root .fui-panel {
@@ -132,8 +114,6 @@
 }
 
 :root .fui-tree {
-  --fui-tree-icons: url('./images/tree_icons.png');
-  --fui-tree-loading: url('./images/loading.gif');
   --fui-tree-hover-bg: #ffdd57;
   --fui-tree-hover-text: #000000;
   --fui-tree-selected-bg: #ffffff;
@@ -141,17 +121,16 @@
   --fui-tree-editor-border: #494437;
 }
 
-:root .fui-tree .fui-tree-expander::before,
-:root .fui-tree .fui-tree-checkbox::before,
-:root .fui-tree .fui-tree-icon-folder::before,
-:root .fui-tree .fui-tree-icon-folder-open::before,
-:root .fui-tree .fui-tree-icon-file::before,
-:root .fui-tree.fui-tree-lines .fui-tree-indent-line::before {
-  background-image: var(--fui-tree-icons);
-}
-
-:root .fui-tree .fui-tree-node-loading .fui-tree-icon::before {
-  background-image: var(--fui-tree-loading);
+/*2026.12.17 by codex, Limit the dialog palette to standard actions in a framed Window. */
+:root :where(.fui-window:not(.fui-window-thin-border, .fui-window-no-border) >
+  .fui-window-header:not([hidden]) ~ .fui-window-footer >
+  [data-fui-window-actions]:only-child:not([hidden], [class], [id], [style], :has(> :is(:not(.fui-button), .fui-menu-button)))
+) > .fui-button:where(:not(.fui-button-custom-style, .fui-button-plain, .fui-button-outline, .fui-button-selected)) {
+  --fui-button-text: #4c3000;
+  --fui-button-bg-start: #feeebd;
+  --fui-button-bg-end: #fece2f;
+  --fui-button-border: #d19405;
+  --fui-button-border-hover: #a45b13;
 }
 
 :root .fui-window-mask {
@@ -166,6 +145,7 @@
   --fui-window-body-bg: #feeebd;
   --fui-window-body-text: #000;
   --fui-window-footer-bg: #efefef;
+  --fui-window-footer-border: #fece2f;
   --fui-window-footer-text: #000;
   --fui-window-tool-hover: #ffdd57;
   --fui-window-tool-radius: 3px;

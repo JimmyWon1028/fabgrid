@@ -1,3 +1,5 @@
+import { syncComboPopupTooltipLayer } from '../editbox/combo-popup.js?v=20261218-combo-scroll-v1';
+
 var TOOLTIP_THEMES = [
   'default', 'bootstrap', 'cupertino', 'material', 'material-blue',
   'material-teal', 'metro', 'metro-blue', 'metro-gray', 'metro-green',
@@ -453,6 +455,7 @@ export function createTooltipFactory(Control, registerControl, unregisterControl
       return this;
     }
     this.tipElement.hidden = true;
+    syncComboPopupTooltipLayer(this);
     this._visible = false;
     this._unbindOpenEvents();
     if (activeTooltip === this) activeTooltip = null;
@@ -485,6 +488,7 @@ export function createTooltipFactory(Control, registerControl, unregisterControl
     this.tipElement.style.left = Math.round(measured.left) + 'px';
     this.tipElement.style.top = Math.round(measured.top) + 'px';
     this.tipElement.style.zIndex = String(tooltipNumber(this._options.zIndex, 9900000));
+    syncComboPopupTooltipLayer(this);
     this.position = measured.position;
     this._fire('Position', {
       left: Math.round(measured.left),

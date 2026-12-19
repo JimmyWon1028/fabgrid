@@ -30,7 +30,8 @@ function copyThemeImages(sourceDir, outputDir, monoImagesDir) {
 }
 
 function rewriteThemeUrls(source, sourceFile, sourceThemeDir) {
-  return source.replace(/url\((['"]?)([^)'"\s]+)\1\)/g, function(match, quote, url) {
+  return source.replace(/(?:@import\s+)?url\((['"]?)([^)'"\s]+)\1\)/g, function(match, quote, url) {
+    if (match.startsWith('@import')) return match;
     const cleanUrl = url.replace(/[?#].*$/, '');
     const suffix = url.slice(cleanUrl.length);
     const asset = path.resolve(path.dirname(sourceFile), cleanUrl);
@@ -53,13 +54,14 @@ function bundleThemeCss(entryFile, sourceThemeDir, seen) {
   if (seen[absolute]) return '';
   seen[absolute] = true;
   source = fs.readFileSync(absolute, 'utf8');
-  source = source.replace(
+  //2026.12.18 by codex, Rebase each file once before inserting imports already relative to the theme output.
+  source = rewriteThemeUrls(source, absolute, sourceThemeDir);
+  return source.replace(
     /@import\s+(?:url\()?(['"])([^'"]+\.css)(?:[?#][^'"]*)?\1\)?\s*;/g,
     function(match, quote, request) {
       return bundleThemeCss(path.resolve(path.dirname(absolute), request), sourceThemeDir, seen);
     }
   );
-  return rewriteThemeUrls(source, absolute, sourceThemeDir);
 }
 
 function verifyCssAssets(file) {

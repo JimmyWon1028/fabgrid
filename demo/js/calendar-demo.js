@@ -99,10 +99,17 @@
     });
 
     create('#calendar-lunar', {
-      width: 482,
-      height: 500,
+      width: 483,
+      height: 560,
+      current: new Date(2026, 11, 17),
       locale: 'zh-TW',
       showLunar: true,
+      showPreviousWeek: true,
+      holidays: [
+        { dt: '20261220', rem: '星期日' },
+        { dt: '20261225', rem: '行憲紀念日' },
+        { dt: '20261226', rem: '星期六' }
+      ],
       onSelect: onSelect
     });
 

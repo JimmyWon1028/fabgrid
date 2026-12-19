@@ -26,7 +26,7 @@ test('Tabs exposes the documented EasyUI-compatible defaults', function() {
   assert.equal(fabui.Tabs.defaults.toolPosition, 'right');
   assert.equal(fabui.Tabs.defaults.tabPosition, 'top');
   assert.equal(fabui.Tabs.defaults.headerWidth, 150);
-  assert.equal(fabui.Tabs.defaults.tabHeight, 28);
+  assert.equal(fabui.Tabs.defaults.tabHeight, 32);
   assert.equal(fabui.Tabs.defaults.selected, 0);
   assert.equal(fabui.Tabs.defaults.showHeader, true);
   assert.equal(fabui.Tabs.defaults.justified, false);
@@ -170,18 +170,18 @@ test('Tabs draggable mode uses directional complementary semi-transparent indica
   assert.match(css, /\.fui-tabs-tab\s*\{[^}]*cursor: default;/);
   assert.match(
     css,
-    /\.fui-tabs-draggable \.fui-tabs-tab:not\(\.fui-tabs-disabled\) \.fui-tabs-title\s*\{[^}]*cursor: grab;/
+    /\.fui-tabs-draggable > :where\(\.fui-tabs-header\) \.fui-tabs-tab:not\(\.fui-tabs-disabled\) \.fui-tabs-title\s*\{[^}]*cursor: grab;/
   );
   assert.doesNotMatch(
     css,
-    /\.fui-tabs-draggable \.fui-tabs-tab:not\(\.fui-tabs-disabled\)\s*\{[^}]*cursor: grab;/
+    /\.fui-tabs-draggable > :where\(\.fui-tabs-header\) \.fui-tabs-tab:not\(\.fui-tabs-disabled\)\s*\{[^}]*cursor: grab;/
   );
   assert.match(source, /event\.dataTransfer\.setDragImage\(/);
   assert.match(source, /Tabs\.prototype\._createTabDragImage/);
   assert.match(source, /Tabs\.prototype\._removeTabDragImage/);
   assert.match(source, /this\.element\.appendChild\(dragImage\)/);
   assert.doesNotMatch(
-    css.match(/\.fui-tabs-tab-dragging \.fui-tabs-title\s*\{[^}]*\}/)[0],
+    css.match(/\.fui-tabs-tab-dragging > \.fui-tabs-title\s*\{[^}]*\}/)[0],
     /opacity:/
   );
   assert.doesNotMatch(
@@ -194,7 +194,7 @@ test('Tabs draggable mode uses directional complementary semi-transparent indica
   );
   assert.match(
     css,
-    /\.fui-tabs-drag-image\s*>\s*\*\s*\{[^}]*opacity: 0\.5 !important;/
+    /\.fui-tabs-drag-image\s*>\s*:where\(\.fui-tabs-icon, \.fui-tabs-title, \.fui-tabs-panel-tool, \.fui-tabs-close\)\s*\{[^}]*opacity: 0\.5 !important;/
   );
   assert.match(css, /var\(--fui-tabs-panel-bg\) 50%/);
   assert.match(defaultTheme, /--fui-tabs-drag-indicator: #f27c22/);
@@ -228,4 +228,76 @@ test('Metro Tabs themes preserve the square reference corners', function() {
     );
     assert.match(css, /--fui-tabs-radius:\s*0(?:px)?;/, theme);
   });
+});
+
+function dropFixture() {
+  const makeTabs = tabPosition => Object.assign(Object.create(fabui.Tabs.prototype), {
+    _options: { draggable: true, tabPosition, dragGroup: 'shared' },
+    _tabs: [{ panel: { contains: () => false }, options: {} }],
+    _listeners: {},
+    list: { contains: () => true },
+    _clearDropIndicators() {}
+  });
+  const source = makeTabs('bottom');
+  const target = makeTabs('top');
+  target._tabs[0].options.draggable = false;
+  const state = { source, record: source._tabs[0], fromIndex: 0 };
+  const tab = {
+    getAttribute: () => '0',
+    getBoundingClientRect: () => ({ left: 100, width: 80 })
+  };
+  const calls = [];
+  target.on('dragOver', e => calls.push([e.originalEvent.type, e.position]));
+  function resolve(type, clientX = 110) {
+    return target._resolveDrop(state, { type, clientX, target: { closest: () => tab } });
+  }
+  return { state, target, calls, resolve };
+}
+
+test('Tabs validate a quick native drop even when no dragover reached the target', () => {
+  const { resolve, calls, target } = dropFixture();
+  assert.equal(resolve('dragenter').position, 'before');
+  assert.deepEqual(calls, []);
+  const drop = resolve('drop', 165);
+  assert.deepEqual(calls, [['drop', 'after']]);
+  assert.equal(drop.targetPanel, target.getTab(0));
+  assert.equal(drop.insertIndex, 1);
+});
+
+test('Tabs reuse only an accepted position and revalidate changes to the side or panel', () => {
+  const { resolve, calls, target, state } = dropFixture();
+  state.target = target;
+  state.drop = resolve('dragover');
+  state.drop.move = false;
+  assert.equal(resolve('drop').move, false);
+  assert.deepEqual(calls, [['dragover', 'before']]);
+  const after = resolve('drop', 165);
+  assert.equal(after.move, true);
+  assert.equal(after.insertIndex, 1);
+  state.target = target;
+  state.drop = after;
+  target._tabs[0].panel = {};
+  assert.equal(resolve('drop', 165).targetPanel, target.getTab(0));
+  assert.deepEqual(calls, [['dragover', 'before'], ['drop', 'after'], ['drop', 'after']]);
+});
+
+test('Tabs never retry a veto at the same slot or accept an incompatible source', () => {
+  const { resolve, calls, target, state } = dropFixture();
+  target.on('dragOver', e => e.position !== 'before');
+  assert.equal(resolve('dragover'), null);
+  assert.equal(resolve('drop'), null);
+  assert.equal(calls.length, 1);
+  assert.equal(resolve('drop', 165).position, 'after');
+  for (const flag of ['disabled', 'hidden', 'pinned']) {
+    state.record.options[flag] = true;
+    assert.equal(resolve('drop', 165), null);
+    state.record.options[flag] = false;
+  }
+  state.record.options.draggable = false;
+  assert.equal(resolve('drop', 165), null);
+  state.record.options.draggable = true;
+  target._options.dragGroup = 'other';
+  assert.equal(resolve('dragenter'), null);
+  assert.equal(resolve('drop', 165), null);
+  assert.equal(calls.length, 2);
 });

@@ -9,6 +9,7 @@ export function installFabGridSelection(FabGrid, context) {
   var getActiveFilterMode = context.getActiveFilterMode;
   var getMaskCopyText = context.getMaskCopyText;
   var getMaskDataValue = context.getMaskDataValue;
+  var getUnmaskedEditorValue = context.getUnmaskedEditorValue;
   var getMaskOptions = context.getMaskOptions;
   var getNumberCopyText = context.getNumberCopyText;
   var isHotKey = context.isHotKey;
@@ -2670,6 +2671,7 @@ export function installFabGridSelection(FabGrid, context) {
     if (column && column.dataType === 'number') {
       return getNumberCopyText(value);
     }
+    value = getUnmaskedEditorValue(value, column);
     return value == null ? '' : String(value);
   };
 
@@ -2986,7 +2988,7 @@ export function installFabGridSelection(FabGrid, context) {
     try {
       setByBinding(item, column.binding, parseValue(getExplicitEditorMask(column) ?
         getMaskDataValue(value, getMaskOptions(column, getExplicitEditorMask(column))) :
-        value, column.dataType));
+        getUnmaskedEditorValue(value, column), column.dataType));
     } finally {
       this._suppressObservedItemChange -= 1;
     }

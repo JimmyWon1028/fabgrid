@@ -50,7 +50,7 @@ export function normalizeMessagerShowType(value) {
   return ['slide', 'fade', 'show'].indexOf(value) >= 0 ? value : 'slide';
 }
 
-export function createMessagerFactory(Window, Button) {
+export function createMessagerFactory(Window, Button, EditBox) {
   var localePacks = {
     en: {
       ok: 'Ok',
@@ -107,8 +107,13 @@ export function createMessagerFactory(Window, Button) {
     options.locale = normalizeMessagerLocale(options.locale);
     if (!localePacks[options.locale]) options.locale = 'en';
     options.theme = options.theme == null ? 'inherit' : options.theme;
-    options.width = Math.max(240, messagerSize(options.width, 360));
-    options.height = Math.max(130, messagerSize(options.height, 180));
+    //2026.12.19 by codex, Fit alerts and standard confirmations while respecting caller sizes and shared defaults.
+    var fitContent = type === 'alert' ||
+      (type === 'confirm' && !(Array.isArray(options.buttons) && options.buttons.length));
+    if (fitContent && callOptions.width == null && Messager.defaults.width === 360) options.width = 'auto';
+    if (fitContent && callOptions.height == null && Messager.defaults.height === 180) options.height = 'auto';
+    if (!fitContent || options.width !== 'auto') options.width = Math.max(240, messagerSize(options.width, 360));
+    if (options.height !== 'auto') options.height = Math.max(130, messagerSize(options.height, 180));
     options.icon = normalizeMessagerIcon(options.icon);
     options.messages = localeMessages(options, callOptions);
     if (options.title == null || options.title === '') {
@@ -117,11 +122,12 @@ export function createMessagerFactory(Window, Button) {
     return options;
   }
 
-  function createMessageContent(options, type) {
+  function createMessageContent(options, type, fields) {
     var content = document.createElement('div');
     var icon;
     var message = document.createElement('div');
     var input;
+    var group;
     content.className = 'fui-messager-content fui-messager-content-' + type;
     if (options.icon) {
       content.classList.add('fui-messager-content-icon');
@@ -134,7 +140,19 @@ export function createMessagerFactory(Window, Button) {
     if (options.html === true) message.innerHTML = String(options.msg == null ? '' : options.msg);
     else message.textContent = options.msg == null ? '' : String(options.msg);
     content.appendChild(message);
-    if (type === 'prompt') {
+    if (fields) {
+      group = document.createElement('div');
+      group.className = 'fui-messager-fields';
+      content.appendChild(group);
+      fields.forEach(function(field) {
+        //2026.12.17 by codex, The backing control must preserve line breaks when EditBox commits its value.
+        var source = document.createElement(field.multiline ? 'textarea' : 'input');
+        source.className = 'fui-messager-input';
+        source.name = field.name;
+        source.setAttribute('aria-label', field.label || field.name);
+        group.appendChild(source);
+      });
+    } else if (type === 'prompt') {
       input = document.createElement('input');
       input.type = options.inputType || 'text';
       input.className = 'fui-messager-input';
@@ -145,48 +163,56 @@ export function createMessagerFactory(Window, Button) {
     }
     return {
       element: content,
+      group: group,
       input: input || null
     };
   }
 
-  function createDialogButtons(options, type, resolve) {
+  function createDialogButtons(options, type, resolve, fields) {
     var footer = document.createElement('div');
     var buttons = [];
-    var okElement = document.createElement('a');
-    var cancelElement;
+    var custom = (type === 'confirm' || !!fields) && Array.isArray(options.buttons) && options.buttons.length > 0;
     footer.className = 'fui-messager-buttons';
-    okElement.href = 'javascript:void(0)';
-    footer.appendChild(okElement);
-    buttons.push(new Button(okElement, {
-      text: options.messages.ok,
-      iconCls: options.okIconCls || 'icon-ok',
-      theme: options.theme,
-      onClick: function() {
-        resolve(true);
-      }
-    }));
-    if (type === 'confirm' || type === 'prompt') {
-      cancelElement = document.createElement('a');
-      cancelElement.href = 'javascript:void(0)';
-      footer.appendChild(cancelElement);
-      buttons.push(new Button(cancelElement, {
-        text: options.messages.cancel,
-        iconCls: options.cancelIconCls || 'icon-cancel',
-        theme: options.theme,
-        onClick: function() {
-          resolve(false);
-        }
-      }));
+    function addButton(config) {
+      var element = document.createElement('a');
+      element.href = 'javascript:void(0)';
+      footer.appendChild(element);
+      //2026.12.16 by codex, Explicit widths take precedence over the standard footer minimum.
+      if (config.width != null) element.style.minWidth = '0';
+      config.theme = options.theme;
+      buttons.push(new Button(element, config));
     }
-    return {
-      element: footer,
-      buttons: buttons
-    };
+    if (custom) {
+      footer.style.flexWrap = 'wrap';
+      options.buttons.forEach(function(item) {
+        addButton({
+          text: item.text,
+          iconCls: item.iconCls,
+          width: item.width,
+          disabled: item.disabled === true,
+          onClick: item.onClick
+        });
+      });
+    } else {
+      addButton({
+        text: options.messages.ok,
+        iconCls: options.okIconCls || 'icon-ok',
+        onClick: function() { resolve(true); }
+      });
+      if (type === 'confirm' || type === 'prompt') {
+        addButton({
+          text: options.messages.cancel,
+          iconCls: options.cancelIconCls || 'icon-cancel',
+          onClick: function() { resolve(false); }
+        });
+      }
+    }
+    return { element: footer, buttons: buttons, custom: custom };
   }
 
   function focusableElements(element) {
     return Array.prototype.filter.call(
-      element.querySelectorAll('a[href]:not([aria-disabled="true"]),input:not([disabled]),[tabindex]:not([tabindex="-1"])'),
+      element.querySelectorAll('a[href]:not([aria-disabled="true"]),input:not([disabled]),.fui-messager-fields textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'),
       function(item) {
         return !item.hidden && item.offsetParent !== null;
       }
@@ -194,20 +220,35 @@ export function createMessagerFactory(Window, Button) {
   }
 
   function bindDialogKeyboard(state) {
+    var fieldEnter;
+    if (state.fields && !state.customButtons) {
+      //2026.12.17 by codex, Check before EditBox consumes Enter or closes its open picker.
+      state.onFieldKeyDown = function(event) {
+        if (event.key !== 'Enter' || event.defaultPrevented || event.target.tagName !== 'INPUT') return;
+        var field = state.fields.find(function(item) { return item.textbox() === event.target; });
+        if (!field || !['combo', 'date', 'number'].includes(field.options().editor)) return;
+        var panel = field.panel();
+        if (!panel || panel.hidden) fieldEnter = event;
+      };
+      state.host.addEventListener('keydown', state.onFieldKeyDown, true);
+    }
     state.onKeyDown = function(event) {
       var focusable;
       var index;
-      if (event.key === 'Escape' && state.options.closable !== false) {
+      if ((event.defaultPrevented && event !== fieldEnter) || event.isComposing) return;
+      if (event.key === 'Escape' && state.options.closeOnEscape !== false) {
         event.preventDefault();
         state.resolve(false);
         return;
       }
-      if (event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
+      if (!state.customButtons && event.key === 'Enter' && event.target.tagName !== 'BUTTON') {
+        if (state.fields && event.target.tagName !== 'INPUT') return;
+        if (state.input && state.options.icon && event.target.tagName === 'TEXTAREA') return;
         event.preventDefault();
         state.resolve(true);
         return;
       }
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || state.options.modal !== false) return;
       focusable = focusableElements(state.window.window());
       if (!focusable.length) return;
       index = focusable.indexOf(document.activeElement);
@@ -229,24 +270,108 @@ export function createMessagerFactory(Window, Button) {
     }
   }
 
-  function removeDialog(state) {
+  function sizeDialog(state) {
+    var dialog = state.window;
+    var frame = dialog.window();
+    var content = state.host.firstElementChild;
+    var autoWidth = state.options.width === 'auto';
+    var autoHeight = state.options.height === 'auto';
+    if (autoHeight) frame.classList.add('fui-messager-auto');
+    if (!state.options.html) content.classList.add('fui-messager-plain');
+    function fit() {
+      if (!dialog.isOpen() || dialog.options.minimized || dialog.options.maximized) return;
+      //2026.12.19 by codex, Constrain the intrinsic width before measuring the wrapped message height.
+      if (autoHeight) state.host.style.overflow = 'hidden';
+      if (autoWidth) {
+        frame.style.width = 'max-content';
+        dialog.resize(Math.ceil(frame.getBoundingClientRect().width), undefined, true);
+      }
+      if (autoHeight) {
+        frame.style.height = 'auto';
+        var natural = Math.ceil(frame.getBoundingClientRect().height);
+        dialog.resize(undefined, natural, true);
+        if (natural > dialog.options.height) state.host.style.overflow = 'auto';
+      }
+      dialog.center(true);
+    }
+    fit();
+    window.addEventListener('resize', fit);
+    //2026.12.19 by codex, Avoid changing the observed content width during resize delivery.
+    var pending = null;
+    function queueFit() {
+      if (pending != null) return;
+      pending = requestAnimationFrame(function() {
+        pending = null;
+        fit();
+      });
+    }
+    var observer = typeof ResizeObserver === 'function' ? new ResizeObserver(autoWidth ? queueFit : fit) : null;
+    if (observer) observer.observe(content);
+    state.stopSizing = function() {
+      window.removeEventListener('resize', fit);
+      if (observer) observer.disconnect();
+      if (pending != null) cancelAnimationFrame(pending);
+    };
+  }
+
+  function removeDialog(state, destroyed) {
     var index = dialogs.indexOf(state);
-    if (index >= 0) dialogs.splice(index, 1);
+    if (index < 0) return;
+    dialogs.splice(index, 1);
+    if (state.stopSizing) state.stopSizing();
+    if (state.inputObserver) state.inputObserver.disconnect();
     state.window.window().removeEventListener('keydown', state.onKeyDown);
+    if (state.onFieldKeyDown) state.host.removeEventListener('keydown', state.onFieldKeyDown, true);
+    if (state.fields) state.fields.forEach(function(field) { field.destroy(); });
     state.buttons.forEach(function(button) {
       button.destroy();
     });
-    destroyTransientWindow(state);
+    if (destroyed) state.host.remove();
+    else destroyTransientWindow(state);
+  }
+
+  function readPromptFields(fields) {
+    var values = {};
+    for (var index = 0; index < fields.length; index += 1) {
+      var field = fields[index];
+      var input = field.textbox();
+      var options = field.options();
+      if (!input.disabled && !options.readonly) {
+        if (!input.reportValidity()) return null;
+        field.fix();
+        if (!input.reportValidity()) return null;
+        if (options.required && !String(field.getValue() ?? '').trim()) {
+          field.focus();
+          return null;
+        }
+      }
+      Object.defineProperty(values, options.name, {
+        value: field.getValue(), enumerable: true, writable: true, configurable: true
+      });
+    }
+    return values;
   }
 
   function createDialog(type, title, msg, extra, fn) {
     var options = normalizeCallOptions(type, title, msg, extra, fn);
-    var content = createMessageContent(options, type);
+    var fields = type === 'prompt' && Array.isArray(options.fields) && options.fields.length ? options.fields : null;
+    if (fields) {
+      if (typeof options.onBeforeOpen === 'function' && options.onBeforeOpen(options) === false) return null;
+      var names = new Set();
+      fields.forEach(function(field) {
+        if (!field || typeof field.name !== 'string' || !field.name.trim() || names.has(field.name)) {
+          throw new Error('Messager.prompt fields require unique, non-empty names.');
+        }
+        names.add(field.name);
+      });
+    }
+    var content = createMessageContent(options, type, fields);
     var host = document.createElement('div');
     var state = {
       type: type,
       options: options,
       input: content.input,
+      fields: fields ? [] : null,
       settled: false,
       buttons: [],
       host: host,
@@ -257,15 +382,29 @@ export function createMessagerFactory(Window, Button) {
     host.className = 'fui-messager-host';
     host.appendChild(content.element);
     document.body.appendChild(host);
+    if (fields) {
+      try {
+        Array.from(content.group.children).forEach(function(source, index) {
+          state.fields.push(new EditBox(source, fields[index]));
+        });
+      } catch (error) {
+        state.fields.forEach(function(field) { field.destroy(); });
+        host.remove();
+        throw error;
+      }
+    }
     state.resolve = function(accepted) {
       var value;
       if (state.settled) return;
-      state.settled = true;
-      if (type === 'prompt') {
+      if (fields) {
+        value = accepted ? readPromptFields(state.fields) : null;
+        if (accepted && value === null) return;
+      } else if (type === 'prompt') {
         value = accepted ? state.input.value : null;
       } else if (type === 'confirm') {
         value = accepted === true;
       }
+      state.settled = true;
       try {
         if (typeof options.fn === 'function') {
           if (type === 'alert') {
@@ -278,15 +417,19 @@ export function createMessagerFactory(Window, Button) {
         state.window.close(true);
       }
     };
-    footer = createDialogButtons(options, type, state.resolve);
+    footer = createDialogButtons(options, type, state.resolve, fields);
     state.buttons = footer.buttons;
+    state.customButtons = footer.custom;
+    var minWidth = options.width === 'auto' ? Math.max(240, options.minWidth || 0) : Math.min(options.width, options.minWidth || 240);
     state.window = new Window(host, {
       title: options.title,
       iconCls: options.windowIconCls || '',
-      width: options.width,
-      height: options.height,
-      minWidth: Math.min(options.width, options.minWidth || 240),
-      minHeight: Math.min(options.height, options.minHeight || 130),
+      width: options.width === 'auto' ? minWidth : options.width,
+      height: options.height === 'auto' ? options.minHeight : options.height,
+      border: options.border,
+      restoreFocus: options.restoreFocus,
+      minWidth: minWidth,
+      minHeight: options.height === 'auto' ? options.minHeight : Math.min(options.height, options.minHeight || 130),
       modal: options.modal !== false,
       draggable: options.draggable !== false,
       resizable: options.resizable === true,
@@ -302,13 +445,20 @@ export function createMessagerFactory(Window, Button) {
       animate: options.animate !== false,
       animationDuration: options.animationDuration,
       onClose: function() {
-        if (!state.settled) {
-          state.settled = true;
-          if (typeof options.fn === 'function' && type === 'confirm') options.fn(false);
-          if (typeof options.fn === 'function' && type === 'prompt') options.fn(null);
+        try {
+          if (!state.settled) {
+            state.settled = true;
+            if (typeof options.fn === 'function' && type === 'confirm') options.fn(false);
+            if (typeof options.fn === 'function' && type === 'prompt') options.fn(null);
+          }
+          if (typeof options.onClose === 'function') options.onClose(state.window);
+        } finally {
+          removeDialog(state);
         }
-        if (typeof options.onClose === 'function') options.onClose(state.window);
-        removeDialog(state);
+      },
+      onDestroy: function() {
+        state.settled = true;
+        removeDialog(state, true);
       }
     });
     state.window.window().classList.add('fui-messager-dialog', 'fui-messager-' + type);
@@ -316,9 +466,38 @@ export function createMessagerFactory(Window, Button) {
     state.window.closeMessage = state.resolve;
     dialogs.push(state);
     bindDialogKeyboard(state);
-    state.window.center();
-    if (state.input) state.input.focus();
-    else if (state.buttons[0]) state.buttons[0].hostElement.focus();
+    if (options.width === 'auto' || options.height === 'auto') sizeDialog(state);
+    else state.window.center();
+    var firstField = fields && state.fields.find(function(field) { return !field.textbox().disabled; });
+    var focusInput = firstField ? firstField.textbox() : state.input;
+    if (focusInput) {
+      focusInput.focus();
+      if (options.selectOnOpen === true) focusInput.select();
+      if (state.input && options.icon && EditBox && typeof MutationObserver === 'function') {
+        //2026.12.17 by codex, Follow the original input when an external EditBox replaces it after opening.
+        state.inputObserver = new MutationObserver(function() {
+          var editor = EditBox.getControl(state.input);
+          if (!editor) return;
+          state.inputObserver.disconnect();
+          if (dialogs[dialogs.length - 1] !== state || state.settled) return;
+          if (document.activeElement !== state.input && document.activeElement !== document.body) return;
+          editor.focus();
+          if (options.selectOnOpen === true) editor.textbox().select();
+        });
+        state.inputObserver.observe(content.element, { childList: true });
+      }
+    } else {
+      var first = state.buttons.find(function(button) { return !button.options.disabled; });
+      if (first) first.hostElement.focus();
+    }
+    if (fields && typeof options.onOpen === 'function') {
+      try {
+        options.onOpen(state.window);
+      } catch (error) {
+        if (!state.settled) state.window.destroy(true);
+        throw error;
+      }
+    }
     return state.window;
   }
 
@@ -561,6 +740,9 @@ export function createMessagerFactory(Window, Button) {
       cancel: 'Cancel',
       width: 360,
       height: 180,
+      border: true,
+      closeOnEscape: true,
+      selectOnOpen: false,
       minWidth: 240,
       minHeight: 130,
       modal: true,

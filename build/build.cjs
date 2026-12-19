@@ -15,6 +15,7 @@ const javascriptSources = [
   'core/locale.js',
   'core/clipboard.js',
   'core/control.js',
+  'core/interactions.js',
   'collections/collection-view.js',
   'button/button.js',
   'accordion/accordion.js',
@@ -41,8 +42,10 @@ const javascriptSources = [
   'editbox/text-editbox.js',
   'editbox/number-editbox.js',
   'editbox/time-editbox.js',
+  'editbox/date-popup-lunar.js',
   'editbox/date-popup.js',
   'editbox/date-editbox.js',
+  'editbox/datetime-editbox.js',
   'editbox/combo-popup.js',
   'editbox/combo-editbox.js',
   'editbox/color-popup.js',
@@ -64,6 +67,8 @@ const javascriptSources = [
   'layout/layout.js',
   'window/window.js',
   'messager/messager.js',
+  'parser/options.js',
+  'parser/parser.js',
   'grid/fabgrid.js',
   'pivot/pivot-utils.js',
   'pivot/pivot-engine.js',
@@ -178,12 +183,13 @@ function createJavascriptBundle() {
     'global.fabui.SplitButton = createSplitButtonFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.MenuButton);\n' +
     'global.fabui.Panel = createPanelFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
     'global.fabui.Accordion = createAccordionFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.Panel);\n' +
-    'global.fabui.PropertyGrid = createPropertyGridFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.EditBox);\n' +
+    'Object.assign(global.fabui, createInteractionControls(global.fabui.Control));\n' +
+    'global.fabui.PropertyGrid = createPropertyGridFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.EditBox, global.fabui.Resizable);\n' +
     'global.fabui.Tabs = createTabsFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
     'global.fabui.Tree = createTreeFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
     'global.fabui.Tooltip = createTooltipFactory(global.fabui.Control, registerControl, unregisterControl);\n' +
     'global.fabui.Layout = createLayoutFactory(global.fabui.Control, registerControl, unregisterControl, global.fabui.Panel);\n' +
-    'global.fabui.Messager = createMessagerFactory(global.fabui.Window, global.fabui.Button);\n' +
+    'global.fabui.Messager = createMessagerFactory(global.fabui.Window, global.fabui.Button, global.fabui.EditBox);\n' +
     'global.fabui.CellType = CellType;\n' +
     'global.fabui.pivot = {};\n' +
     'global.fabui.pivot.PivotAggregate = PivotAggregate;\n' +
@@ -223,6 +229,7 @@ function createJavascriptBundle() {
     'global.fabui.pivot.PivotPanel = localeManager.registerTarget("PivotPanel", global.fabui.pivot.PivotPanel, "FabGrid");\n' +
     'global.fabui.pivot.PivotSlicer = localeManager.registerTarget("PivotSlicer", global.fabui.pivot.PivotSlicer, "FabGrid");\n' +
     'global.fabui.pivot.PivotWorkspace = localeManager.registerTarget("PivotWorkspace", global.fabui.pivot.PivotWorkspace, "FabGrid");\n' +
+    'global.fabui.Parser = createParser(global.fabui);\n' +
     'global.fabui.addLocale = function(locale, pack) { localeManager.addLocale(locale, pack); return global.fabui; };\n' +
     'global.fabui.getLocale = localeManager.getLocale;\n' +
     'global.fabui.getLocales = localeManager.getLocales;\n' +

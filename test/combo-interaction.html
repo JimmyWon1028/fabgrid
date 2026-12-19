@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ComboBox pointer and focus regression</title>
+  <style>
+    body { font: 14px Arial, sans-serif; }
+    #trace { white-space: pre-wrap; }
+    section { margin: 8px; }
+  </style>
+</head>
+<body>
+  <section><input id="choice" aria-label="Choice"></section>
+  <section><input id="other" aria-label="Other"></section>
+  <section><textarea id="memo" aria-label="Memo"></textarea></section>
+  <pre id="result">Running</pre>
+  <pre id="stats"></pre>
+  <pre id="trace"></pre>
+  <section><input id="editor" aria-label="Editor"></section>
+  <script type="module">
+    const mode = new URLSearchParams(location.search).get('mode') || 'source';
+    const bundle = mode === 'source' ? '../src/fabui' : mode === 'lite' ? '../dist/fabui.lite.min' : '../dist/fabui.min';
+    const trace = document.querySelector('#trace');
+    const result = document.querySelector('#result');
+    const record = event => {
+      trace.textContent = (trace.textContent + ' ' + event).slice(-1200);
+    };
+    function load(url) {
+      return new Promise((resolve, reject) => {
+        const css = url.endsWith('.css');
+        const node = document.createElement(css ? 'link' : 'script');
+        if (css) {
+          node.rel = 'stylesheet';
+          node.href = url;
+        } else node.src = url;
+        node.onload = resolve;
+        node.onerror = reject;
+        document.head.appendChild(node);
+      });
+    }
+    try {
+      await load(bundle + '.css');
+      if (mode !== 'source') await load(bundle + '.js');
+      const ui = mode === 'source' ? (await import('../src/fabui.js')).default : window.fabui;
+      const data = Array.from({ length: 10 }, (_, i) => ({ value: String(i), text: i ? 'Option ' + i : 'W'.repeat(19) }));
+      let count = 0;
+      const check = (ok, name) => {
+        if (!ok) throw new Error(name);
+        count++;
+      };
+      const stats = { opens: 0, closes: 0, changes: 0, clears: 0, emptyOnOpen: 0 };
+      const publish = () => { document.querySelector('#stats').textContent = JSON.stringify(stats); };
+      const choice = new ui.EditBox('#choice', {
+        editor: 'combo', width: 237, data, value: '1', clearButton: true, panelHeight: 'auto',
+        onChange: value => {
+          stats.changes++;
+          if (!value) stats.clears++;
+          record('change=' + (value || 'empty'));
+          publish();
+        },
+        onShowPanel: () => {
+          stats.opens++;
+          if (!choice.getValues().length && !choice.textbox().value && !document.querySelector('#choice').value) stats.emptyOnOpen++;
+          record('shown');
+          publish();
+        },
+        onHidePanel: () => { stats.closes++; record('hidden'); publish(); }
+      });
+      new ui.EditBox('#editor', { width: 322, icons: ['icon-editor-f'], clearButton: true });
+      new ui.EditBox('#other', { width: 220 });
+      const memo = new ui.EditBox('#memo', { width: 320, height: 86, value: 'Notes', clearButton: { keepFocus: false } });
+      const control = choice._control;
+      const input = choice.textbox();
+      const arrow = choice.getIcon(0);
+      const clear = choice.getIcon(1);
+      const panel = choice.panel();
+      for (const name of ['clear', 'togglePanel', 'showPanel', 'hidePanel', '_fixInput']) {
+        const original = control[name];
+        control[name] = function(...args) {
+          record(name);
+          return original.apply(this, args);
+        };
+      }
+      for (const event of ['pointerdown', 'mousedown', 'focus', 'blur', 'click']) {
+        document.addEventListener(event, e => {
+          const target = e.target === arrow ? 'arrow' : e.target === clear ? 'clear' : e.target === input ? 'input' : panel.contains(e.target) ? 'option' : 'outside';
+          record(event + ':' + target);
+        }, true);
+      }
+      const reset = () => {
+        trace.textContent = '';
+        for (const key in stats) stats[key] = 0;
+        publish();
+      };
+      reset();
+      input.focus();
+      const anchor = input.parentElement;
+      const width = input.offsetWidth;
+      const clearVisible = () => getComputedStyle(clear).visibility === 'visible';
+      const rect = el => el.getBoundingClientRect();
+      choice.setClearButtonVisible(false);
+      clear.click();
+      check(!clearVisible() && choice.getValue() === '1' && choice.getText() === 'Option 1', 'hidden clear');
+      check(input.offsetWidth === width && document.activeElement === input && !stats.changes, 'no side effects');
+      choice.setValue('2').readonly(true).readonly(false).disable().enable();
+      check(!clearVisible() && choice.getValue() === '2', 'policy survives states');
+      choice.showPanel();
+      const prior = JSON.stringify(stats);
+      choice.setClearButtonVisible(true);
+      check(clearVisible() && panel.offsetWidth === 237 && JSON.stringify(stats) === prior && choice.getData().length === 10, 'restore with panel open');
+      check(Math.abs(rect(panel).left - rect(anchor).left) <= 1 && panel.scrollWidth > panel.clientWidth, 'alignment and overflow');
+      choice.hidePanel().clear().setClearButtonVisible(true);
+      check(!clearVisible(), 'empty wins');
+      choice.setValue('1').readonly(true).setClearButtonVisible(true);
+      check(!clearVisible(), 'readonly wins');
+      choice.readonly(false).disable().setClearButtonVisible(true);
+      check(!clearVisible(), 'disabled wins');
+      choice.enable();
+      for (const [options, expected] of [
+        [{ panelWidth: 195 }, 195], [{ panelWidth: '150%' }, 300],
+        [{ panelWidth: 'auto' }, 'content'], [{ fitContent: true }, 'content'],
+        [{ fitContent: true, panelMaxWidth: 218 }, 218], [{ panelMinWidth: 242 }, 242],
+        [{ panelWidth: 120, panelAlign: 'right' }, 120], [{ panelWidth: 3000 }, 'viewport']
+      ]) {
+        const field = document.body.appendChild(document.createElement('input'));
+        const combo = new ui.EditBox(field, { editor: 'combo', width: 200, data, panelHeight: 120, ...options });
+        combo.showPanel();
+        const popup = combo.panel();
+        const outer = combo.textbox().parentElement;
+        const w = popup.offsetWidth;
+        check(expected === 'content' ? w > 200 : expected === 'viewport' ? w <= document.documentElement.clientWidth : w === expected, JSON.stringify(options) + ' width ' + w);
+        check(popup.scrollHeight > popup.clientHeight && rect(popup).left >= 0 && rect(popup).right <= document.documentElement.clientWidth, 'bounds and vertical overflow');
+        if (options.panelAlign === 'right') check(Math.abs(rect(outer).right - rect(popup).right) <= 1, 'right aligned');
+        if (options.panelWidth === '150%') {
+          combo.resize(240);
+          check(popup.offsetWidth === 360, 'percent resize');
+        }
+        combo.dispose();
+        field.remove();
+      }
+      if (mode !== 'lite') {
+        const field = document.body.appendChild(document.createElement('input'));
+        const num = new ui.EditBox(field, { editor: 'number', width: 75, icons: ['icon-refwin'], precision: 2, groupSeparator: ',' });
+        num.setValue(-12345.67);
+        const text = num.textbox();
+        check(text.value === '-12,345.67' && text.offsetWidth === 49 && getComputedStyle(text).textAlign === 'right', 'formatted number ' + text.value);
+        text.focus();
+        text.setSelectionRange(text.value.length, text.value.length);
+        text.scrollLeft = text.scrollWidth;
+        check(text.scrollLeft > 0 && rect(text).right - parseFloat(getComputedStyle(text).paddingRight) <= rect(num.getIcon(0)).left, 'number tail');
+        num.dispose();
+        field.remove();
+      }
+      memo.textbox().focus();
+      input.focus();
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      memo.getIcon(0).dispatchEvent(down);
+      memo.getIcon(0).click();
+      check(down.defaultPrevented && document.activeElement === input && !memo.getValue(), 'keep previous focus');
+      memo.setValue('Notes');
+      clear.click();
+      arrow.focus();
+      arrow.click();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      check(!panel.hidden && document.activeElement === input && !choice.getValues().length, 'internal blur');
+      panel.querySelector('[data-index="1"]').click();
+      check(panel.hidden && choice.getValue() === '1', 'reselect');
+      choice.showPanel();
+      memo.textbox().focus();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      check(panel.hidden, 'external focus');
+      memo.textbox().blur();
+      reset();
+      result.textContent = 'PASS ' + count + ' ' + mode;
+    } catch (error) {
+      result.textContent = 'FAIL ' + error.stack;
+    }
+  </script>
+</body>
+</html>

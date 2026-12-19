@@ -31,6 +31,7 @@ const javascriptSources = [
   'editbox/editbox-definitions.js',
   'editbox/editor-icons.js',
   'editbox/text-editbox.js',
+  'editbox/date-popup-lunar.js',
   'editbox/date-popup.js',
   'editbox/combo-popup.js',
   'editbox/color-popup.js',
@@ -50,6 +51,7 @@ const javascriptSources = [
 const componentStyleSources = [
   'core/native-controls.css',
   'editbox/text-editbox.css',
+  'editbox/spinner.css',
   'editbox/combogrid-editbox.css',
   'chart/chart.css',
   'grid/fabgrid.css',

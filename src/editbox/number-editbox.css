@@ -1,66 +1,12 @@
+@import "./spinner.css?v=20261216-editor-icons-v2";
+
 /* NumberBox inherits the default TextBox theme. */
 :root .fui-numberbox .fui-textbox-text {
   ime-mode: disabled;
   text-align: right;
 }
 
-:root .fui-numberbox-spinner {
-  display: inline-flex;
-  flex: 0 0 28px;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: 28px;
-  height: 100%;
-  background: transparent;
-}
-
-:root .fui-numberbox-spinner-button {
-  position: relative;
-  flex: 1 1 50%;
-  box-sizing: border-box;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: var(--fui-control-trigger-bg, #e0ecff);
-  color: var(--fui-control-icon, #555);
-  cursor: pointer;
-  opacity: 0.6;
-}
-
-:root .fui-numberbox-spinner-button + .fui-numberbox-spinner-button {
-  border-top: 1px solid var(--fui-control-border, #95b8e7);
-}
-
-:root .fui-numberbox-spinner-button::before {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 0;
-  height: 0;
-  border-right: 4px solid transparent;
-  border-left: 4px solid transparent;
-  content: '';
-  transform: translate(-50%, -50%);
-}
-
-:root .fui-numberbox-spinner-up::before {
-  border-bottom: 4px solid currentColor;
-}
-
-:root .fui-numberbox-spinner-down::before {
-  border-top: 4px solid currentColor;
-}
-
-:root .fui-numberbox-spinner-button:hover,
-:root .fui-numberbox-spinner-button:focus-visible {
-  outline: 0;
-  background: var(--fui-control-hover, #eaf2ff);
-  color: var(--fui-control-icon, #555);
-  opacity: 1;
-}
-
-:root .fui-numberbox-spinner-button:disabled {
-  cursor: default;
-  opacity: 0.6;
+/*2026.12.16 by codex, Keep the last right-aligned digit clear of the overlaid glyph. */
+:root .fui-numberbox .fui-textbox-text:has(+ .fui-textbox-addon-right > .fui-textbox-clear-icon) {
+  padding-right: calc(8px + 2 * var(--fui-textbox-inset));
 }

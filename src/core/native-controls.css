@@ -4,8 +4,9 @@
  * Component styles loaded after this file restore their own themed values.
  */
 
+/* 2026.12.17 by codex, Exclude only opted-in button hosts, including those nested in another control. */
 :root :is(
-  .fui-button,
+  .fui-button:where(:not(.fui-button-custom-style)),
   .fui-accordion,
   .fui-calendar-control,
   .fui-calendar,
@@ -60,7 +61,7 @@
   [class*=' fui-'],
   [class^='fg-'],
   [class*=' fg-']
-) {
+):where(:not(.fui-button-custom-style)) {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -83,7 +84,7 @@
 }
 
 :root :where(
-  .fui-button,
+  .fui-button:not(.fui-button-custom-style),
   .fg-pagination-button,
   .fg-top-left-menu-item,
   .fg-column-chooser-trigger,
@@ -136,7 +137,7 @@
 }
 
 :root :is(
-  .fui-button,
+  .fui-button:where(:not(.fui-button-custom-style)),
   .fg-pagination-button,
   .fg-top-left-menu-item,
   .fg-column-chooser-trigger,

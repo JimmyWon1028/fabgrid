@@ -11,14 +11,34 @@
   align-items: start;
 }
 
+/*2026.12.18 by codex, Keep buttons and icons inside the percentage width during intrinsic sizing. */
+:root .fui-textbox-percent {
+  min-width: 0;
+  contain: inline-size;
+}
+
+/*2026.12.18 by codex, Let a side label shrink only when the button minimum and input insets need the space. */
+:root .fui-textbox-percent:not(.fui-textbox-label-top-field) > .fui-textbox {
+  flex: 1 1 0%;
+  min-width: min(100%, calc(34px + 2 * (var(--fui-textbox-inset) + var(--fui-textbox-border-width))));
+}
+
+:root .fui-textbox-percent.fui-textbox-label-top-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 :root .fui-textbox {
+  --fui-textbox-end-gap: 0;
+  --fui-textbox-addon-position: relative;
+  --fui-textbox-inset: 4px;
+  --fui-textbox-border-width: 1px;
   position: relative;
   display: inline-flex;
   align-items: stretch;
   box-sizing: border-box;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--fui-control-border, #95b8e7);
+  border: var(--fui-textbox-border-width) solid var(--fui-control-border, #95b8e7);
   border-radius: var(--fui-control-radius, 5px);
   background-color: var(--fui-control-bg, #fff);
   vertical-align: middle;
@@ -30,8 +50,8 @@
   box-sizing: border-box;
   min-width: 0;
   height: 100%;
-  margin: 0;
-  padding: 0 4px;
+  margin: 0 var(--fui-textbox-end-gap) 0 0;
+  padding: 0 var(--fui-textbox-inset);
   border: 0;
   border-radius: var(--fui-control-radius, 5px);
   outline: 0;
@@ -43,8 +63,24 @@
 }
 
 :root textarea.fui-textbox-text {
-  padding: 6px 4px;
   white-space: pre-wrap;
+  overflow-y: auto;
+}
+
+/*2026.12.19 by codex, Keep overflowing memo scrollbars visible on systems with transient scrollbars. */
+:root textarea.fui-textbox-text::-webkit-scrollbar {
+  width: 12px;
+}
+
+:root textarea.fui-textbox-text::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 35%, transparent) padding-box;
+}
+
+/*2026.12.16 by codex, Match the native textarea font without changing multiline combo labels. */
+:root :where(.fui-textbox-field:not(.fui-combobox)) textarea.fui-textbox-text {
+  font-family: monospace;
 }
 
 :root .fui-textbox-text::placeholder {
@@ -96,7 +132,57 @@
   pointer-events: none;
 }
 
-:root .fui-textbox-clear-icon::before {
+/*2026.12.16 by codex, Anchor clear to the actual group edge without changing icon indices or flex sizing. */
+:root .fui-textbox-addon-right {
+  position: var(--fui-textbox-addon-position);
+  top: 0;
+  right: 0;
+}
+
+:root .fui-textbox-addon-right > .fui-textbox-clear-icon {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  background-position: right 1px center;
+}
+
+:root .fui-textbox-addon-right > .fui-textbox-clear-icon:only-child {
+  background-position: right var(--fui-textbox-inset) center;
+}
+
+/*2026.12.19 by codex, Align memo actions with the clear button without resizing dropdown triggers. */
+:root textarea.fui-textbox-text + .fui-textbox-addon-right > .fui-textbox-icon:not(.fui-combobox-arrow) {
+  height: 22px;
+}
+
+/*2026.12.16 by codex, Use the text inset for a standalone clear or overlaid memo tools. */
+:root .fui-textbox:has(> .fui-textbox-addon-right > .fui-textbox-clear-icon:only-child),
+:root .fui-textbox:has(> textarea + .fui-textbox-addon-right > .fui-textbox-icon):not(:has(.fui-textbox-button, .fui-combobox-arrow)) {
+  --fui-textbox-end-gap: var(--fui-textbox-inset);
+  --fui-textbox-addon-position: absolute;
+}
+
+/*2026.12.19 by codex, Center the 22px actions in the first single-line row without moving the text. */
+:root .fui-textbox > textarea.fui-textbox-text + .fui-textbox-addon-right:not(:has(.fui-textbox-button, .fui-combobox-arrow)) {
+  height: 22px;
+  top: max(0px, (min(100%, 28px) - 22px) / 2);
+  --fui-textbox-addon-focus-bg: transparent;
+}
+
+/*2026.12.16 by codex, Single-line custom icons reserve their width against the outer box. */
+:root :where(.fui-textbox-single-line, .fui-numberbox > .fui-textbox):has(> .fui-textbox-addon-right > .fui-textbox-icon:not(.fui-textbox-clear-icon)):not(:has(.fui-textbox-button, .fui-numberbox-spinner)) {
+  --fui-textbox-end-gap: calc(-2 * var(--fui-textbox-border-width));
+}
+
+/*2026.12.16 by codex, Float editor actions only when no other right-side control needs space. */
+:root .fui-textbox-single-line:has(> .fui-textbox-addon-right > :is(.icon-editor-f, .fui-textbox-icon-overlay)):not(:has(> .fui-textbox-addon-right > :not(.icon-editor-f, .fui-textbox-icon-overlay, .fui-textbox-clear-icon))) {
+  --fui-textbox-end-gap: var(--fui-textbox-inset);
+  --fui-textbox-addon-position: absolute;
+  --fui-textbox-addon-focus-bg: transparent;
+}
+
+/*2026.12.15 by codex, Preserve the original glyph for the Grid ComboGrid editor without the SVG class. */
+:root .fui-textbox-clear-icon:where(:not(.icon-clear-combo))::before {
   content: "\00d7";
   display: block;
   color: var(--fui-control-icon, #555);
@@ -171,8 +257,24 @@
   box-shadow: 0 0 3px 0 var(--fui-control-border, #95b8e7);
 }
 
-:root .fui-textbox-focused .fui-textbox-text {
+/*2026.12.15 by codex, Share the input fill with right-side icons and preserve the existing left-side fills. */
+:root :where(.fui-textbox-field:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-focused:has(> textarea + .fui-textbox-addon-right > .fui-textbox-icon):not(:has(.fui-textbox-button, .fui-combobox-arrow)),
+:root :where(.fui-textbox-field:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-focused:has(.fui-textbox-clear-icon:only-child),
+:root :where(.fui-textbox-field:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-focused .fui-textbox-text,
+:root :where(.fui-textbox-field:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-single-line.fui-textbox-focused:has(.icon-editor-f, .fui-textbox-icon-overlay),
+:root :where(.fui-datebox:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-focused .fui-textbox-addon-left,
+:root :where(.fui-textbox-field:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-single-line.fui-textbox-focused .fui-textbox-addon-left {
   background-color: var(--fui-control-focus-bg, var(--fui-config-input-focus-bg, transparent));
+}
+
+:root :where(.fui-textbox-field:not(.fui-textbox-readonly, .fui-textbox-disabled)) > .fui-textbox-focused .fui-textbox-addon-right {
+  background-color: var(--fui-textbox-addon-focus-bg, var(--fui-control-focus-bg, var(--fui-config-input-focus-bg, transparent)));
+}
+
+/*2026.12.15 by codex, Let the outer border clip the continuous focus fill. */
+:root .fui-textbox-single-line.fui-textbox-focused .fui-textbox-text,
+:root .fui-textbox-focused .fui-textbox-text:has(+ .fui-textbox-addon-right:not(:empty)) {
+  border-radius: 0;
 }
 
 :root .fui-textbox-disabled,
@@ -180,8 +282,12 @@
   opacity: 0.6;
 }
 
-:root .fui-textbox-disabled .fui-textbox,
+/*2026.12.15 by codex, Match the reference read-only fill while keeping disabled controls unchanged. */
 :root .fui-textbox-readonly .fui-textbox {
+  background-color: var(--fui-control-readonly-bg, #e2e2e2);
+}
+
+:root .fui-textbox-disabled .fui-textbox {
   background-color: var(--fui-control-disabled-bg, #f5f5f5);
 }
 

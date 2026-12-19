@@ -656,7 +656,7 @@ var grid = new fabui.FabGrid('#grid', {
 | `clearExcelFilter(column)` | 依完整 `grid.columns` index 或欄位名稱清除 Excel-like filter。 |
 | `clearExcelFilters(source?)` | 清除全部 Excel-like filters。 |
 
-Search Row input 聚焦時也套用 `fabui.setConfig({ input: { focusBackgroundColor } })`，支援即時改色與 `--fui-control-focus-bg` 主題覆蓋；離焦後恢復原有背景色。未設定或清除設定時，聚焦仍使用原本的 `#BEFCFF`。
+Search Row input 聚焦時，底色延伸至右側清除鈕、自訂圖示及半透明的日期、下拉與顏色按鈕下方。搜尋列也套用 `fabui.setConfig({ input: { focusBackgroundColor } })`，支援即時改色與 `--fui-control-focus-bg` 主題覆蓋；離焦後恢復原有背景色。未設定或清除設定時，聚焦仍使用原本的 `#BEFCFF`。
 
 Search Row input 內建 `×` 清除按鈕，只在該 input 有內容時顯示。點擊後會取消待執行的搜尋排程，立即以 `setColumnSearch(column, '')` 更新實際篩選結果並將焦點留在該欄；遠端模式只發出一次更新查詢。其他欄位條件、全域搜尋、predicate 與該欄原本選擇的運算符都保留，與手動刪空 input 的語意一致。日期／下拉／顏色的對應 popup 會關閉；原有 `column.search.icons`／`column.searchIcons` 按鈕及 callback index 維持不變。
 
@@ -1077,6 +1077,10 @@ var grid = new fabui.FabGrid('#grid', {
 
 ## 8. 編輯器範例
 
+單行文字編輯器（含預設文字欄、`text` 與 `textbox`）有內容時會顯示清除鈕。點擊後只清空編輯中的文字並保留焦點，提交時仍執行欄位驗證，按 Esc 可取消。清除鈕位於自訂圖示左側，不占用其索引。可用 `editor: { type: 'text', clearButton: false }` 關閉。
+
+FabGrid cell editor 的編輯底色延伸至右側圖示下方，清除鈕及自訂圖示的底色透明，下拉與日曆按鈕沿用主題的半透明底色。
+
 FabGrid cell editor 支援 `fabui.setConfig({ input: { focusBackgroundColor: "#BEFCFF" } })`，設定後立即更新正在編輯的 cell。空字串或 `null` 清除設定，未設定時保留原本的 `#BEFCFF`；Theme CSS 的 `--fui-control-focus-bg` 優先，驗證錯誤時仍保留原本的粉紅底色。
 
 可用 `editRange` 判斷指定 cell 是否正在編輯：
@@ -1143,6 +1147,7 @@ var columns = [
 - 時間欄使用 `dataType: 'string'` 搭配 `editor: 'time'`；`time` 是 editor type，不是 `dataType`。`dataType: 'date'` 則會自動選擇 Date editor。
 - `editor: 'date'` 同時支援 `dataType: 'string'` 與 `dataType: 'date'`。字串日期必須明確設定 `editor: 'date'`；Date 值可省略 `editor`，也可明確寫出。
 - `mask`、`autoUnmask` 與遮罩字面值設定屬於 Column option，即使省略 `editor` 也有效；舊版放在 `editor` 內的寫法會在初始化時正規化到 Column。
+- 日期與時間欄未指定 `mask` 且設為 `autoUnmask: true` 時，編輯提交、`setCellData()` 和整格複製會將有效日期 `2026/12/17` 轉為 `20261217`，時分 `15:10` 轉為 `1510`。載入資料時不改寫原始列。指定日期或年月遮罩時，傳入的 `Date` 使用本地年月日，再依遮罩及 `autoUnmask` 決定是否保留分隔符號。
 - `time`：預設使用 `99:99` 與 `autoUnmask: false`，也支援 `99:99:99`；分秒限制為 `00`–`59`，只有完整 `24:00`／`24:00:00` 可作為上限。可選 Spinner 依游標所在時、分或秒段落增減。
 - `date`：日期面板與日期遮罩；`mask: '9999/99'` 或 `'9999-99'` 時改用年份／月份選擇 popup。
 - `combo`：編輯中且有內容時顯示淡灰色平面清空圖示；清空只更新待提交的值，沿用原本提交／取消流程。可編輯下拉選項；可配合 `editable: false` 停用文字輸入，或用 `limitToList` 限制為清單項目。Column `charcase` 會套用到輸入、選取後的顯示文字與提交比對，但不改變清單資料本身。

@@ -48,6 +48,11 @@ export function isMaskAutoUnmask(column) {
 }
 
 export function extractMaskCharacters(value, mask) {
+  //2026.12.17 by codex, Use local calendar fields before matching a date mask against a Date object.
+  if (value instanceof Date && !isNaN(value.getTime()) && /^9999[/-]99(?:[/-]99)?$/.test(mask)) {
+    value = String(value.getFullYear()).padStart(4, '0') +
+      String(value.getMonth() + 1).padStart(2, '0') + String(value.getDate()).padStart(2, '0');
+  }
   var text = value == null ? '' : String(value);
   var chars = [];
   var tokenIndex = 0;

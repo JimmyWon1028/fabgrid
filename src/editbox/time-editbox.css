@@ -3,3 +3,12 @@
   ime-mode: disabled;
   text-align: left;
 }
+
+/*2026.12.16 by codex, Fit the time spinner to the calendar width. */
+:root .fui-datetimebox-time {
+  padding: 2px;
+}
+
+:root .fui-datetimebox-time .fui-textbox-field {
+  width: 100%;
+}

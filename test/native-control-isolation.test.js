@@ -30,6 +30,7 @@ const coreCssFiles = [
   'src/editbox/editbox.css',
   'src/editbox/text-editbox.css',
   'src/editbox/number-editbox.css',
+  'src/editbox/spinner.css',
   'src/editbox/time-editbox.css',
   'src/editbox/date-editbox.css',
   'src/editbox/date-editbox-theme.css',
@@ -92,7 +93,7 @@ const protectedControls = {
     'fui-textbox-button',
     'fui-textbox-label'
   ],
-  'src/editbox/number-editbox.css': ['fui-numberbox-spinner-button'],
+  'src/editbox/spinner.css': ['fui-numberbox-spinner-button'],
   'src/editbox/date-editbox.css': [
     'fui-calendar-title',
     'fui-calendar-nav',
@@ -132,11 +133,47 @@ function cssRules(source) {
     });
 }
 
+//2026.12.15 by codex, Keep nested :is(), :where() and :not() lists in their enclosing selector.
+function splitSelectors(value) {
+  const selectors = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value[i] === '(') depth += 1;
+    if (value[i] === ')') depth -= 1;
+    if (value[i] === ',' && depth === 0) {
+      selectors.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  selectors.push(value.slice(start));
+  return selectors;
+}
+
 test('FabUI imports native control isolation before component styles', function() {
   const isolationIndex = fabuiCss.indexOf('./core/native-controls.css');
   const buttonIndex = fabuiCss.indexOf('./button/button.css');
   assert.ok(isolationIndex >= 0);
   assert.ok(buttonIndex > isolationIndex);
+});
+
+test('Component and theme styles never reset arbitrary descendants or the document', function() {
+  const src = new URL('src/', root);
+  for (const file of readdirSync(src, { recursive: true }).filter(name => name.endsWith('.css'))) {
+    const source = readFileSync(new URL(file, src), 'utf8');
+    for (const rule of cssRules(source)) {
+      for (const selector of splitSelectors(rule.selector)) {
+        const value = selector.trim();
+        assert.doesNotMatch(value, /(?:^|[\s>+~])\*(?=$|::)/, file + ': ' + value);
+        assert.doesNotMatch(value, /^(?:html\b|body\b|\.icon-|:root\s+\.pagination-)/, file + ': ' + value);
+        if (value === ':root') {
+          for (const line of rule.body.split(';').map(item => item.trim()).filter(Boolean)) {
+            assert.match(line, /^--(?:fui|fg)-/, file + ': ' + line);
+          }
+        }
+      }
+    }
+  }
 });
 
 test('FabUI core native control classes receive shared normalization', function() {
@@ -183,10 +220,10 @@ test('FabUI core selectors retain root scope except public icon classes', functi
   coreCssFiles.forEach(function(file) {
     const source = readFileSync(new URL(file, root), 'utf8');
     cssRules(source).forEach(function(rule) {
-      rule.selector.split(',').forEach(function(selector) {
+      splitSelectors(rule.selector).forEach(function(selector) {
         const value = selector.trim();
         if (/^(?:from|to|\d+(?:\.\d+)?%)$/.test(value)) return;
-        if (file === 'src/fabui.icon.css' && /^\.icon-[\w-]+(?:::(?:before|after))?$/.test(value)) return;
+        assert.doesNotMatch(value, /^(?:\.icon-|:root\s+\.pagination-)/, file + ': ' + value);
         assert.match(value, /^(?::root\b|:where\(:root\b)/, file + ': ' + value);
       });
     });
@@ -249,7 +286,7 @@ test('All 17 FabUI themes avoid raw native control selectors', function() {
       [themeName + '/tabs.css', tabsSource]
     ].forEach(function(entry) {
       cssRules(entry[1]).forEach(function(rule) {
-        rule.selector.split(',').forEach(function(selector) {
+        splitSelectors(rule.selector).forEach(function(selector) {
           const value = selector.trim();
           if (/^(?:from|to|\d+(?:\.\d+)?%)$/.test(value)) return;
           assert.equal(
@@ -257,7 +294,7 @@ test('All 17 FabUI themes avoid raw native control selectors', function() {
             false,
             entry[0] + ': ' + value
           );
-          assert.match(value, /^(?::root\b|\.icon-[\w-]+$)/, entry[0] + ': ' + value);
+          assert.match(value, /^(?::root\b|:where\(:root [^{}]+\)\.icon-[\w-]+$)/, entry[0] + ': ' + value);
         });
       });
     });
@@ -273,13 +310,14 @@ test('Public icons use ordinary class priority while component icons retain isol
   [
     'icon-datebox',
     'icon-refwin',
+    'icon-man',
     'icon-search',
     'icon-clear',
     'icon-row-number',
     'icon-expand-all',
     'icon-collapse-all'
   ].forEach(function(className) {
-    assert.match(iconCss, new RegExp('(?:^|\\n)\\.' + className + '\\b'));
+    assert.match(iconCss, new RegExp('^:where\\(:root [^{}\\n]+\\)\\.' + className + '\\b', 'm'));
   });
   assert.doesNotMatch(iconCss, /:root\s+\.icon-/);
   assert.match(iconCss, /:root\s+\.fui-panel-tool-minimize/);
@@ -290,8 +328,8 @@ test('Public icons use ordinary class priority while component icons retain isol
       new URL('src/theme/' + themeName + '/components.css', root),
       'utf8'
     );
-    assert.match(source, /(?:^|\n)\.icon-search\s*\{/);
+    assert.match(source, /^:where\(:root [^{}\n]+\)\.icon-search\s*\{/m);
     assert.doesNotMatch(source, /:root\s+\.icon-/);
-    assert.match(source, /:root\s+\.pagination-first\s*\{/);
+    assert.match(source, /:root :where\(\.fg-pagination-icon\)\.pagination-first\s*\{/);
   });
 });

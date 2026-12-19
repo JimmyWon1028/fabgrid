@@ -1,0 +1,333 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FabUI Tabs and Layout regression</title>
+<style>
+  #stage { width:1168px; height:566px }
+  #groups { display:flex; gap:12px }
+  .fill { width:100%; height:100% }
+</style>
+<pre id="result">Running</pre>
+<div id="groups"></div>
+<div id="stage"></div>
+<script type="module">
+  const query = new URLSearchParams(location.search);
+  const path = query.has('min') ? '../dist/fabui.min' : '../src/fabui';
+  const stage = document.querySelector('#stage');
+  const result = document.querySelector('#result');
+  const groups = document.querySelector('#groups');
+  const plain = { border:false, noheader:true };
+  let count = 0;
+  function check(value, label) {
+    if (!value) throw Error(label);
+    count++;
+  }
+  function size(el, width, height, label) {
+    check(el.offsetWidth === width && el.offsetHeight === height,
+      label + ' ' + el.offsetWidth + 'x' + el.offsetHeight + ' expected ' + width + 'x' + height);
+  }
+  function setupTabs(ui) {
+    const log = [];
+    const settings = { custom:false, veto:false, busy:false, over:false };
+    function create(id, position, group = 'designer') {
+      const host = groups.appendChild(document.createElement('div'));
+      host.id = id;
+      const tabs = new ui.Tabs(host, {
+        width:365, height:110, draggable:true, tabPosition:position, dragGroup:group,
+        onBeforeDrag: e => !settings.busy,
+        onDragOver: e => !settings.over,
+        onBeforeDrop(e) {
+          if (settings.veto) return false;
+          if (settings.custom) e.move = false;
+        }
+      });
+      for (const name of ['beforedrag','dragstart','dragover','beforedrop','reorder','drop','dragcancel','dragend','dblclick']) {
+        tabs.on(name, e => log.push({ id, name, ...e }));
+      }
+      return tabs;
+    }
+    const a = create('a','top');
+    const b = create('b','bottom');
+    const c = create('c','top');
+    a.add({ title:'Home', pinned:true });
+    const one = a.add({ title:'One', content:'<input value="preserved">' });
+    const two = a.add({ title:'Two', tooltip:'Hint', selected:false });
+    b.add({ title:'Fixed', draggable:false });
+    b.add({ title:'Last', selected:false });
+    const input = one.firstChild;
+    const box = new ui.EditBox(input, { editor:'text' });
+    box.setValue('Preserved');
+    return { a,b,c,one,two,box,input,settings,log };
+  }
+
+  function testTabs(ui) {
+    const { a,b,c,one,two,box,input,settings,log } = setupTabs(ui);
+    const title = (tabs,index) => tabs.list.children[index].querySelector('.fui-tabs-title');
+    function drag(source, index, dest, targetIndex, after = false, cancel = false) {
+      log.length = 0;
+      const handle = title(source,index);
+      const target = targetIndex === -2 ? dest.list : targetIndex < 0 ? dest.panels : title(dest,targetIndex);
+      const dataTransfer = new DataTransfer();
+      const rect = targetIndex < 0 ? target.getBoundingClientRect() : target.parentElement.getBoundingClientRect();
+      const clientX = rect.left + rect.width * (after ? 0.8 : 0.2);
+      const fire = (el,type) => el.dispatchEvent(new DragEvent(type, {
+        bubbles:true, cancelable:true, dataTransfer, clientX, clientY:rect.top + 4
+      }));
+      if (!fire(handle,'dragstart')) return;
+      const allowed = !fire(target,'dragover');
+      if (allowed) {
+        check(dest.hostElement.matches('.fui-tabs-drop-empty') ||
+          dest.list.querySelector('.fui-tabs-drop-before,.fui-tabs-drop-after'), 'drop hint');
+        if (!cancel) fire(target,'drop');
+      }
+      fire(handle,'dragend');
+      check(!groups.querySelector('.fui-tabs-dragging,.fui-tabs-drag-image,.fui-tabs-drop-empty,.fui-tabs-drop-before,.fui-tabs-drop-after'), 'cleanup');
+    }
+    const names = () => log.map(item => item.name).join(',');
+    check(a.list.children[2].title === 'Hint', 'tooltip option');
+    check(getComputedStyle(title(a,0)).cursor === 'default' && getComputedStyle(title(a,1)).cursor === 'grab', 'drag cursor');
+    a.setTabTooltip(two, 'new hint');
+    check(a.list.children[2].title === 'new hint', 'tooltip API');
+    title(a,2).dispatchEvent(new MouseEvent('dblclick', { bubbles:true }));
+    check(log[0].panel === two && log[0].title === 'Two' && log[0].index === 2, 'double click');
+    drag(a,0,b,0);
+    check(!log.length, 'pinned cannot start');
+    drag(b,0,a,1);
+    check(!log.length, 'individual opt out');
+    a.disableTab(2);
+    drag(a,2,b,0);
+    check(!log.length, 'disabled');
+    a.enableTab(2).hideTab(two);
+    drag(a,2,b,0);
+    check(!log.length, 'hidden');
+    a.showTab(two);
+    settings.busy = true;
+    drag(a,1,b,0);
+    check(names() === 'beforedrag', 'before drag veto');
+    settings.busy = false;
+    settings.over = true;
+    drag(a,1,b,0);
+    check(names() === 'beforedrag,dragstart,dragover,dragcancel,dragend', 'over veto');
+    settings.over = false;
+    settings.veto = true;
+    drag(a,1,b,0);
+    check(names() === 'beforedrag,dragstart,dragover,beforedrop,dragcancel,dragend', 'drop veto');
+    settings.veto = false;
+    drag(a,1,b,0,false,true);
+    check(names().endsWith('dragcancel,dragend') && a.getSelected() === one, 'native cancel');
+    b.setOptions({ dragGroup:'other' });
+    drag(a,1,b,0);
+    check(names().endsWith('dragcancel,dragend') && !names().includes('dragover'), 'group isolation');
+    b.setOptions({ dragGroup:'designer' });
+    settings.custom = true;
+    drag(a,1,b,0,true);
+    const drop = log.find(e => e.name === 'drop');
+    check(names() === 'beforedrag,dragstart,dragover,beforedrop,drop,dragend', 'custom order ' + names());
+    check(drop.sourceTabs === a && drop.targetTabs === b && drop.sourcePanel === one && drop.sourceIndex === 1 &&
+      drop.targetIndex === 0 && drop.targetPanel === b.getTab(0) && drop.position === 'after' &&
+      drop.insertIndex === 1 && drop.toIndex === 1 && !drop.moved && a.getSelected() === one, 'custom handling');
+    settings.custom = false;
+    drag(a,1,a,2,true);
+    check(names() === 'beforedrag,dragstart,dragover,beforedrop,reorder,drop,dragend' &&
+      a.getSelected() === one && a.getTab(2) === one && log.at(-1).insertIndex === 3, 'same group');
+    drag(a,2,b,0,false);
+    check(b.getTab(0) === one && a.getSelected() === two && b.getSelected() === b.getTab(1), 'cross and preserve selection');
+    drag(b,0,c,-1);
+    check(c.getSelected() === one && log.at(-1).position === 'append' && log.at(-1).toIndex === 0, 'empty target');
+    drag(c,0,a,0,false);
+    check(c.getSelected() === one && a.getTabOptions(0).pinned, 'cannot precede pin');
+    drag(c,0,a,0,true);
+    check(a.getTab(1) === one && !c.getSelected() && !c.getTabs().length, 'after pin');
+    check(one.contains(input) && ui.EditBox.getControl(input) === box && box.getValue() === 'Preserved', 'editor identity');
+    a.moveTab(one,2);
+    check(a.getTab(2) === one && a.close(one), 'move and close');
+    b.setOptions({ dragGroup:null });
+    const extra = b.add({ title:'Extra' });
+    b.add({ title:'Disabled',disabled:true });
+    b.add({ title:'Hidden',hidden:true });
+    drag(b,1,b,-2,true);
+    check(b.getTab(1) === extra && b.getTabOptions(2).title === 'Last' &&
+      b.getTabOptions(3).disabled && b.getTabOptions(4).hidden, 'legacy blank strip ignores disabled and hidden tail');
+    box.dispose();
+    for (const tabs of [a,b,c]) tabs.dispose();
+    groups.innerHTML = `<div data-fabui="tabs" data-drag-group="preview" data-options="draggable:true">
+      <div title="Tab" data-tooltip="parser hint"><input data-fabui="textbox"></div>
+    </div><div data-fabui="tabs" data-options="draggable:true,dragGroup:'preview',tabPosition:'bottom'"></div>`;
+    const field = groups.querySelector('input');
+    ui.Parser.parse(groups);
+    const parsedSource = ui.Tabs.getControl(groups.firstElementChild);
+    const parsedTarget = ui.Tabs.getControl(groups.lastElementChild);
+    const editor = ui.EditBox.getControl(field);
+    check(parsedSource.list.firstChild.title === 'parser hint', 'parser tooltip');
+    const takeOver = e => { e.move = false; };
+    parsedTarget.on('beforedrop',takeOver);
+    drag(parsedSource,0,parsedTarget,-1);
+    check(parsedSource.getSelected().contains(field) && !parsedTarget.getSelected(), 'parser retained on takeover');
+    parsedTarget.off('beforedrop',takeOver);
+    parsedTarget.off('drop');
+    drag(parsedSource,0,parsedTarget,-1);
+    check(parsedTarget.getSelected()?.contains(field), 'parser transfer');
+    const created = parsedSource.add({ title:'New' });
+    check(created.id !== parsedTarget.getSelected().id, 'unique panel ids after transfer');
+    ui.Parser.dispose(parsedSource.hostElement);
+    check(ui.EditBox.getControl(field) === editor && editor.textbox().isConnected, 'parser ownership');
+    ui.Parser.dispose(parsedTarget.hostElement);
+    check(!ui.EditBox.getControl(field), 'parser releases transferred content');
+    groups.replaceChildren();
+  }
+
+  function testPadding(ui) {
+    const padding = el => getComputedStyle(el).padding;
+    for (const [value, expected] of [[undefined,'12px'],[0,'0px'],[9,'9px'],['15px 0','15px 0px'],['bad','12px']]) {
+      stage.innerHTML = '<div style="color:red"><div class="fill"></div></div>';
+      const host = stage.firstChild;
+      const panel = new ui.Panel(host, { ...plain, fit:true, bodyPadding:value });
+      check(padding(host) === expected, 'padding ' + padding(host));
+      if (value === 0) size(host.firstChild,1168,566,'full panel');
+      if (value === undefined) size(host.firstChild,1144,542,'default panel');
+      panel.destroy();
+      check(host.getAttribute('style') === 'color:red', 'style restored');
+    }
+    stage.innerHTML = `<div data-fabui="panel" data-body-padding="0" data-options="fit:true,noheader:true,border:false">
+      <div data-fabui="layout" data-options="fit:true,bodyPadding:0">
+        <div data-options="region:'west',width:200,border:false,noheader:true,bodyPadding:6"></div>
+        <div data-options="region:'east',width:170,noheader:true" style="padding:3px 4px"></div>
+        <div data-options="region:'south',height:60,noheader:true" style="padding-left:9px"></div>
+        <div data-options="region:'north',height:60,noheader:true"></div>
+        <div data-options="region:'center',bodyPadding:'15px 0',border:false"></div>
+      </div>
+    </div>`;
+    const report = ui.Parser.parse(stage);
+    check(!report.errors.length, 'parser ' + report.errors[0]?.error);
+    const layout = report.created.find(x => x.name === 'layout').control;
+    size(layout.hostElement,1168,566,'full layout');
+    for (const [side,pad] of Object.entries({ west:'6px',east:'3px 4px',north:'0px',south:'0px 0px 0px 9px',center:'15px 0px' })) {
+      check(padding(layout.panel(side).body()) === pad, side + ' ' + padding(layout.panel(side).body()));
+    }
+    ui.Parser.dispose(stage);
+    check(stage.querySelector('[style="padding-left:9px"]'), 'restore region padding');
+  }
+
+  function setupLayout(ui, inclusive, splitSize) {
+    const events = [];
+    stage.innerHTML = `<div>
+      <div data-region="west" style="width:400px"><input value="edited"><div style="height:1100px"></div></div>
+      <div data-region="north" style="height:314px"></div>
+      <div data-region="east"></div><div data-region="south"></div>
+      <div data-region="center"><div><div data-region="center"><div><div title="Grid"><div class="fill"></div></div></div></div></div></div>
+    </div>`;
+    const edge = { ...plain, split:true, minWidth:70, maxWidth:550, minHeight:60, maxHeight:380 };
+    const layout = new ui.Layout(stage.firstChild, { fit:true, animate:false, includeSplitSize:inclusive,
+      bodyPadding:0, splitSize, regions:{ west:edge, north:edge, east:{ ...edge,width:140 },
+        south:{ ...edge,height:80 }, center:plain },
+      onResize() { events.push('resize'); },
+      onRegionResize(sender,e) { events.push(e); }
+    });
+    return { layout, events };
+  }
+
+  async function testLayout(ui) {
+    for (const inclusive of [false,true]) {
+      for (const thickness of [3,5,8,10]) {
+        const { layout,events } = setupLayout(ui,inclusive,thickness);
+        const body = side => layout.panel(side).body();
+        const inner = new ui.Layout(body('center').firstChild, { fit:true, bodyPadding:0, regions:{center:plain} });
+        const tabs = new ui.Tabs(inner.panel('center').body().firstChild, {fit:true});
+        const grid = new ui.FabGrid(tabs.getSelected().firstChild, {
+          itemsSource:[{ a:1 }], columns:[{ binding:'a',width:'*' }]
+        });
+        const input = body('west').firstChild;
+        input.focus();
+        body('west').scrollTop = 52;
+        const original = layout.panel('west');
+        const diff = inclusive ? thickness : 0;
+        events.length = 0;
+        for (const [edge,start,end] of [['west',400,450],['north',314,350],['east',140,160],['south',80,110]]) {
+          const vertical = edge === 'north' || edge === 'south';
+          const dimension = vertical ? 'offsetHeight' : 'offsetWidth';
+          layout.setRegionSize(edge,end);
+          check(events.length === 2 && events[0] === 'resize' && events[1].size === end && events[1].region === edge &&
+            events[1][vertical?'height':'width'] === end - diff, 'event ' + edge);
+          check(body(edge)[dimension] === end - diff, 'body size ' + edge + ' ' + body(edge)[dimension]);
+          events.length = 0;
+          layout.setRegionSize(edge,start,{ silent:true });
+          for (let i=0; i<100; i++) layout.setRegionSize(edge,layout.getRegionSize(edge));
+          check(!events.length && layout.getRegionSize(edge) === start && body(edge)[dimension] === start - diff, 'stable ' + edge);
+        }
+        check(document.activeElement === input && input.value === 'edited' && body('west').scrollTop === 52, 'focus and scroll');
+        check(layout.panel('west') === original && ui.Control.getControl(grid.hostElement) === grid &&
+          inner.hostElement.clientWidth === body('center').clientWidth && tabs.getSelected().firstChild.clientWidth > 0, 'nested identity');
+        layout.setRegionSize('west',1).setRegionSize('north',999);
+        check(layout.getRegionSize('west') === 70 && layout.getRegionSize('north') === 380, 'constraints');
+        layout.setRegionSize('west',400).setRegionSize('north',314);
+        layout.collapse('west').hide('west').setRegionSize('west',430).show('west').expand('west');
+        check(layout.getRegionSize('west') === 430 && body('west').offsetWidth === 430 - diff, 'visibility');
+        const splitter = layout.hostElement.querySelector('.fui-layout-splitter-west');
+        splitter.dispatchEvent(new KeyboardEvent('keydown',{ key:'ArrowRight',bubbles:true }));
+        check(layout.getRegionSize('west') === 440 && events.at(-1).size === 440, 'keyboard');
+        for (const type of ['pointerdown','pointermove','pointerup']) {
+          (type === 'pointerdown' ? splitter : document).dispatchEvent(new PointerEvent(type, {
+            bubbles:true, pointerId:5, clientX:type === 'pointerdown' ? 440 : 450, clientY:20, button:0
+          }));
+        }
+        check(layout.getRegionSize('west') === 450 && events.at(-1).size === 450, 'pointer');
+        layout.setRegionSize('west',440);
+        check(body('west').offsetWidth === 440 - diff, 'resize after drag');
+        events.length = 0;
+        layout.setRegionSize('bad',2).setRegionSize('center',2).setRegionSize('west',NaN);
+        check(!events.length && layout.getRegionSize('center') === null && layout.getRegionSize('west') === 440, 'invalid');
+        grid.dispose();
+        tabs.dispose();
+        inner.dispose();
+        layout.dispose();
+        check(stage.querySelector('[data-region=west]').getAttribute('style') === 'width:400px','legacy restore');
+      }
+    }
+    const { layout } = setupLayout(ui,true,5);
+    let loads = 0;
+    const remote = new ui.Panel(layout.panel('north').body().appendChild(document.createElement('div')), {
+      fit:true, href:'content', loader(params,success) { loads++; success('<input value="original">'); }
+    });
+    await remote.loadPromise;
+    const field = remote.body().firstChild;
+    field.value = 'edited';
+    layout.setRegionSize('north',350).setRegionSize('north',314);
+    await Promise.resolve();
+    check(loads === 1 && field === remote.body().firstChild && field.value === 'edited', 'nested Panel content');
+    remote.dispose();
+    layout.dispose();
+    const frame = new ui.Window(stage.firstChild, { fixed:true, width:850, height:540, animate:false });
+    const embedded = new ui.Layout(frame.body().appendChild(document.createElement('div')), {
+      fit:true, animate:false, includeSplitSize:true, bodyPadding:0,
+      regions:{ west:{ ...plain, width:400, split:true }, center:plain }
+    });
+    for (const action of ['maximize','restore','maximize','restore']) {
+      frame[action]();
+      embedded.resize();
+      check(embedded.getRegionSize('west') === 400 && embedded.panel('west').body().offsetWidth === 395 &&
+        embedded.panel('center').panel().offsetLeft === 400, action);
+    }
+    embedded.dispose();
+    frame.dispose();
+  }
+
+  try {
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = path + '.css';
+    await new Promise((resolve,reject) => {
+      sheet.onload = resolve;
+      sheet.onerror = reject;
+      document.head.append(sheet);
+    });
+    const ui = (await import(path + '.js')).default || window.fabui;
+    testTabs(ui);
+    testPadding(ui);
+    await testLayout(ui);
+    if (query.has('interactive')) {
+      window.fixture = { ui, ...setupTabs(ui), ...setupLayout(ui,true,5) };
+    }
+    result.textContent = 'PASS ' + count;
+  } catch (error) {
+    result.textContent = 'FAIL ' + count + ' ' + error.stack;
+  }
+</script>

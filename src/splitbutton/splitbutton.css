@@ -13,6 +13,13 @@
   pointer-events: auto;
 }
 
+/*2026.12.15 by codex, Balance the divider inside the arrow hit area to keep the glyph centered. */
+:root .fui-split-button.fui-button-plain:where(.fui-button-size-small:is(.fui-button-icon-left, .fui-button-icon-right)) > .fui-split-button-arrow {
+  width: 16px;
+  flex-basis: 16px;
+  padding-right: 1px;
+}
+
 :root .fui-split-button.fui-button-size-large .fui-split-button-arrow {
   width: 28px;
   flex-basis: 28px;

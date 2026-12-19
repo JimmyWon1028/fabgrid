@@ -50,7 +50,7 @@ icon 預設位於文字左側，並一律使用 `iconCls: 'icon-xxx'`。icon、�
 | `duration` | `100` | Hover 顯示與離開隱藏的延遲毫秒。 |
 | `showEvent` | `'mouseenter'` | 觸發顯示的 DOM event；`click` 會改為點擊展開。 |
 | `hideEvent` | `'mouseleave'` | 觸發隱藏的 DOM event。 |
-| `hasDownArrow` | `true` | 是否顯示右側下拉箭頭。 |
+| `hasDownArrow` | `true` | 水平排列的 small plain 按鈕顯示 16px 箭頭時，自動寬度增加 14px。設為 false 時與一般 Button 同寬。 |
 | `onClick` | `null` | Trigger click callback，簽名為 `(sender, args)`。 |
 | `onShow` / `onHide` | `null` | Menu 顯示／隱藏 callback。 |
 | `onMenuClick` | `null` | Menu leaf item callback；item 位於 `args.item`。 |
@@ -100,6 +100,8 @@ Markup 也可使用安全的 EasyUI 風格 `data-options`：
 - Trigger 按 `ArrowDown`：立即展開 Menu 並選取第一個可用項目。
 - Trigger 按 `Escape`：收起 Menu 並將焦點留在 Button。
 - Menu 開啟後沿用 `fabui.Menu` 的方向鍵、Home／End、Enter／Space、Escape。
+- 焦點在彈出選單或子選單內時，按 Esc 收合後會回到觸發按鈕，可再次按 ↓ 展開。點擊外部關閉時不會回焦。
+- MenuButton 與 SplitButton 選取可用的末層項目時，若焦點仍在彈出選單內，先將焦點交回觸發按鈕，再執行項目回呼。回呼開啟視窗或聚焦其他欄位後，`MenuClick` 不會搶回焦點。視窗沿用原有的焦點還原設定。
 - 從 Trigger 移入 Menu 時會取消隱藏計時；Trigger 與 Menu 使用同一組 mouse／pointer event family，移動到 popup 選項不會誤關閉。
 - 點擊 popup 外部、捲動或 viewport 改變時，由共用 Menu lifecycle 關閉。
 - 開啟其他 `fabui.Menu`／`fabui.MenuButton` 時，既有 popup 會先關閉。

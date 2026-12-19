@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FabGrid and EditBox icon styles</title>
+</head>
+<body>
+  <input id="standalone">
+  <div id="grid" style="width:1000px;height:180px"></div>
+  <pre id="result">Running</pre>
+  <script type="module">
+    const mode = new URLSearchParams(location.search).get('mode') || 'source';
+    const bundle = mode === 'source' ? '../src/fabui' : mode === 'lite' ? '../dist/fabui.lite.min' : '../dist/fabui.min';
+    const result = document.querySelector('#result');
+    let count = 0;
+    const check = (ok, message) => {
+      if (!ok) throw new Error(message);
+      count++;
+    };
+    function load(url) {
+      const css = url.endsWith('.css');
+      const node = document.createElement(css ? 'link' : 'script');
+      if (css) {
+        node.rel = 'stylesheet';
+        node.href = url;
+      } else node.src = url;
+      return new Promise((resolve, reject) => {
+        node.onload = () => resolve(node);
+        node.onerror = () => reject(new Error(url));
+        document.head.appendChild(node);
+      });
+    }
+    try {
+      await load(bundle + '.css');
+      if (mode !== 'source') await load(bundle + '.js');
+      const ui = mode === 'source' ? (await import('../src/fabui.js')).default : window.fabui;
+      ui.setConfig({ input: { focusBackgroundColor: '#befcff' } });
+      const combo = new ui.EditBox('#standalone', {
+        editor: 'combo', value: 'A', editable: false, data: [{ value: 'A', text: 'Alpha' }],
+        clearButton: true, icons: [{ iconCls: 'icon-refwin' }]
+      });
+      const grid = new ui.FabGrid('#grid', {
+        allowEditing: true, editOnSelect: false, filterMode: ['searchRow'],
+        itemsSource: [{ text: 'XYZ', stamp: '2026-12-16', state: 'A', color: 'red', amount: 123, time: '09:12' }],
+        columns: [
+          { binding: 'text', width: 140, editor: { type: 'text', icons: [{ text: '…' }] } },
+          { binding: 'stamp', width: 156, editor: 'date' },
+          { binding: 'state', width: 120, editor: { type: 'combo', data: ['A', 'B'] } },
+          { binding: 'color', width: 120, editor: 'color' },
+          { binding: 'amount', width: 120, editor: { type: 'number', spinner: true } },
+          { binding: 'time', width: 120, editor: { type: 'time', spinner: true } }
+        ]
+      });
+      const bg = node => getComputedStyle(node).backgroundColor;
+      const translucent = node => getComputedStyle(node).opacity === '0.6';
+      const clear = node => translucent(node) && bg(node) === 'rgba(0, 0, 0, 0)';
+      const focus = 'rgb(190, 252, 255)';
+      for (const theme of ui.EditBox.themes) {
+        const css = await load(mode === 'source' ? '../src/theme/fabgrid.' + theme + '.css' : '../dist/theme/fabui.' + theme + '.min.css');
+        combo.focus();
+        const arrow = combo.getIcon(1);
+        const fill = bg(arrow);
+        const glyph = getComputedStyle(arrow, '::before');
+        const cross = combo.getIcon(2);
+        check(arrow.offsetWidth === 26 && cross.offsetWidth === 26 && cross.getBoundingClientRect().right === combo.getIcon(0).getBoundingClientRect().left, theme + ' overlay');
+        check(theme.startsWith('material') ? getComputedStyle(arrow).backgroundImage !== 'none' :
+          glyph.clipPath !== 'none' && glyph.backgroundColor !== fill, theme + ' arrow');
+        if (theme === 'mono') check(glyph.backgroundColor === 'rgb(64, 64, 64)', 'mono chevron');
+        if (theme === 'black' || theme === 'dark-hive') check(glyph.backgroundColor === 'rgb(255, 255, 255)', theme + ' chevron');
+        if (theme === 'default') check(fill === 'rgb(224, 236, 255)', 'default fill');
+        check(bg(arrow.parentElement) === focus && bg(combo.textbox()) === focus && translucent(arrow), theme + ' combo focus');
+        check(clear(combo.getIcon(0)) && clear(combo.getIcon(2)), theme + ' combo custom and clear');
+        combo.showPanel();
+        check(translucent(arrow) && bg(arrow) === fill, theme + ' open combo');
+        combo.hidePanel();
+        for (const col of [1, 2, 3]) {
+          const input = grid.header.querySelector('.fg-header-search-input[data-col="' + col + '"]');
+          input.focus();
+          const trigger = input.nextElementSibling.lastElementChild;
+          check(bg(input) === focus && translucent(trigger) && bg(trigger) === fill, theme + ' search ' + col + ' ' + bg(trigger));
+        }
+        for (let col = 0; col < 6; col++) {
+          grid.select(0, col);
+          grid.startEditing(0, col);
+          const buttons = [...grid.editorIconHost.querySelectorAll('button')];
+          check(bg(grid.editor) === focus && bg(grid.editorIconHost) === 'rgba(0, 0, 0, 0)', theme + ' field ' + col);
+          check(buttons.length === ([0, 2, 4, 5].includes(col) ? 2 : 1), theme + ' button count ' + col);
+          for (const button of buttons) {
+            const plain = col === 0 || button.classList.contains('icon-clear-combo');
+            check(plain ? clear(button) : translucent(button) && bg(button) === fill,
+              theme + ' ' + button.className + ' ' + bg(button) + ' ' + getComputedStyle(button).opacity);
+          }
+          if (col >= 4) check(getComputedStyle(buttons[0].parentNode).flexDirection === 'column', theme + ' spinner');
+          grid.editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        }
+        css.remove();
+      }
+      result.textContent = 'PASS ' + count + ' ' + mode;
+      combo.focus();
+    } catch (error) {
+      result.textContent = 'FAIL ' + count + ' ' + error.stack;
+    }
+  </script>
+</body>
+</html>

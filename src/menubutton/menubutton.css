@@ -37,8 +37,18 @@
   padding-left: 8px;
 }
 
-:root .fui-menu-button-open,
-:root .fui-menu-button-open:not(.fui-button-disabled):hover {
+/*2026.12.15 by codex, Share two pixels of the normal end padding with the 16px arrow. */
+:root .fui-menu-button.fui-button-plain:where(.fui-button-size-small:is(.fui-button-icon-left, .fui-button-icon-right)) > .fui-button-inner {
+  padding-right: 4px;
+}
+
+:root .fui-menu-button-no-arrow.fui-button-plain:where(.fui-button-size-small:is(.fui-button-icon-left, .fui-button-icon-right)) > .fui-button-inner {
+  padding-right: 6px;
+  padding-left: 6px;
+}
+
+:root .fui-menu-button-open:where(:not(.fui-button-custom-style)),
+:root .fui-menu-button-open:where(:not(.fui-button-custom-style)):not(.fui-button-disabled):hover {
   border-color: var(--fui-button-border-hover);
   background: var(--fui-button-bg-hover);
   color: var(--fui-button-text-hover);
@@ -48,6 +58,10 @@
   width: 20px;
   min-height: 44px;
   flex-basis: 20px;
+}
+
+:root .fui-menu-button.fui-button-has-height > .fui-menu-button-arrow {
+  min-height: 0;
 }
 
 :root .fui-menu-button.fui-button-disabled .fui-menu-button-arrow {

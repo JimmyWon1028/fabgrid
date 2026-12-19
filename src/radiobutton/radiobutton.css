@@ -1,5 +1,10 @@
 :root .fui-radiobutton,
-:root .fui-radiobutton * {
+:root .fui-radiobutton :where(
+  .fui-radiobutton-control,
+  .fui-radiobutton-input,
+  .fui-radiobutton-box,
+  .fui-radiobutton-label
+) {
   box-sizing: border-box;
 }
 

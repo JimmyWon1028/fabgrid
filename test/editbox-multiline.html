@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>EditBox multiline values</title>
+<pre id="result">Running</pre>
+<form id="sample"><input name="sql" value="default" required></form>
+<script type="module">
+  const mode = new URLSearchParams(location.search).get('mode') || 'source';
+  const result = document.querySelector('#result');
+  const form = document.querySelector('#sample');
+  const source = form.elements.sql;
+  let count = 0;
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+    count++;
+  }
+  try {
+    if (mode !== 'source') {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = mode === 'lite' ? '../dist/fabui.lite.min.js' : '../dist/fabui.min.js';
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.appendChild(script);
+      });
+    }
+    const ui = mode === 'source' ? (await import('../src/fabui.js')).default : window.fabui;
+    const initial = Array.from({ length: 23 }, (_, i) => i === 8 ? '' : '  SELECT ' + i).join('\n');
+    const changed = 'SELECT 1  \n\n  UNION ALL\n\tSELECT 2\n';
+    const typed = changed + '  -- end  ';
+    const events = [];
+    const box = new ui.EditBox(source, {
+      multiline: true, value: initial, onChange: (value, old) => events.push([value, old])
+    });
+    const editor = box.textbox();
+    const managed = ui.Form && new ui.Form(form);
+    function verify(expected, label) {
+      check(box.getValue() === expected, label + ' getValue');
+      check(box.getText() === expected && editor.value === expected, label + ' getText');
+      check(box.options().value === expected, label + ' options');
+      check(source.value === expected && source.type === 'text', label + ' source');
+      const data = new FormData(form);
+      check(data.getAll('sql').length === 1 && data.get('sql') === expected, label + ' FormData');
+      check(new URLSearchParams(data).get('sql') === expected, label + ' URL encoding');
+      if (managed) check(managed.getData().sql === expected, label + ' Form.getData');
+    }
+    check(editor.tagName === 'TEXTAREA', 'textarea');
+    verify(initial, 'initial');
+    box.setValue(changed);
+    box.setValue(changed);
+    verify(changed, 'setValue');
+    editor.value = typed;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    verify(typed, 'input');
+    box.clear();
+    verify('', 'clear');
+    check(!form.checkValidity(), 'required');
+    box.reset();
+    verify(initial, 'reset');
+    check(JSON.stringify(events) === JSON.stringify([[changed, initial], [typed, changed], ['', typed], [initial, '']]), 'change pairs');
+    box.setValue(changed, true);
+    box.disable();
+    check(!new FormData(form).has('sql'), 'disabled');
+    box.enable();
+    form.reset();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    verify(initial, 'form reset');
+    check(events.length === 5 && events[4][0] === initial && events[4][1] === changed, 'form reset pair');
+    const twin = form.appendChild(document.createElement('input'));
+    twin.name = 'sql';
+    const second = new ui.EditBox(twin, { multiline: true, value: changed });
+    check(JSON.stringify(new FormData(form).getAll('sql')) === JSON.stringify([initial, changed]), 'same name');
+    second.dispose();
+    twin.remove();
+    box.initValue(changed);
+    box.setValue('last');
+    box.reset();
+    verify(changed, 'initValue');
+    managed?.dispose();
+    box.dispose();
+    check(!ui.EditBox.getControl(source) && source.parentNode === form && !editor.isConnected, 'dispose');
+    check(!source.hasAttribute('type') && !source.style.display && source.defaultValue === 'default', 'native attributes');
+    source.value = 'a\nb';
+    check(source.value === 'ab' && new FormData(form).get('sql') === 'ab', 'native behavior restored');
+    const single = new ui.EditBox(source, { mask: '99:99', autoUnmask: true, value: '1234' });
+    check(single.getText() === '12:34' && single.getValue() === '1234', 'single line mask');
+    single.dispose();
+    const area = form.appendChild(document.createElement('textarea'));
+    const native = new ui.EditBox(area, { value: initial });
+    check(native.getValue() === initial && native.getText() === initial, 'native textarea');
+    native.dispose();
+    area.remove();
+    //2026.12.18 by codex, Reuse the same hosts to catch stale registrations and change listeners.
+    for (const boxFirst of [false, true]) {
+      const label = boxFirst ? 'EditBox first' : 'Form first';
+      const sibling = form.appendChild(document.createElement('input'));
+      sibling.name = 'other';
+      const memo = new ui.EditBox(source, { multiline: true, value: initial });
+      const other = new ui.EditBox(sibling, { value: 'one' });
+      const changes = [];
+      const owner = ui.Form && new ui.Form(form, { onChange: field => changes.push(field.name) });
+      memo.clear();
+      if (owner) {
+        check(changes.join() === 'sql' && !owner.validate(), label + ' active binding');
+        if (boxFirst) {
+          memo.dispose();
+          other.setValue('two');
+          check(changes.join() === 'sql,other', label + ' sibling still bound');
+        }
+        owner.dispose();
+        owner.dispose();
+        check(!ui.Form.getControl(form) && !form.hasAttribute('novalidate'), label + ' form restored');
+        const total = changes.length;
+        if (!boxFirst) memo.setValue(changed);
+        other.setValue('three');
+        check(changes.length === total && other.getValue() === 'three', label + ' form detached');
+      }
+      memo.dispose();
+      if (boxFirst) check(memo.off('change') === memo, label + ' late unsubscribe');
+      other.dispose();
+      check(!ui.EditBox.getControl(source) && !ui.EditBox.getControl(sibling) &&
+        !form.querySelector('.fui-textbox-field'), label + ' fields restored');
+      sibling.remove();
+    }
+    new ui.EditBox(source, { multiline: true, value: '' });
+    result.textContent = 'PASS ' + count + ' ' + mode;
+  } catch (error) {
+    result.textContent = 'FAIL ' + count + ' ' + error.stack;
+  }
+</script>
+</html>

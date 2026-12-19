@@ -1,7 +1,7 @@
 /*! FabGrid theme mono | Metro Gray palette with monochrome SVG icons */
-@import './metro-gray/components.css?v=20260731-tree-icons-v1';
+@import './metro-gray/components.css?v=20261218-theme-images-v1';
 @import './mono/tabs.css?v=20260724-native-elements-v2';
-@import './mono/components.css?v=20261202-icon-specificity-v1';
+@import './mono/components.css?v=20261218-theme-images-v1';
 :root .fg-root,
 :root .fui-tabs {
   --fg-border: #dedede;
@@ -102,22 +102,22 @@
   border-color: #dc944a;
 }
 
-:root .fg-root .pagination-first {
+:root .fg-root .fg-pagination-icon.pagination-first {
   background: url('mono/images/pagination-first.svg') no-repeat center;
 }
 
-:root .fg-root .pagination-prev {
+:root .fg-root .fg-pagination-icon.pagination-prev {
   background: url('mono/images/pagination-prev.svg') no-repeat center;
 }
 
-:root .fg-root .pagination-next {
+:root .fg-root .fg-pagination-icon.pagination-next {
   background: url('mono/images/pagination-next.svg') no-repeat center;
 }
 
-:root .fg-root .pagination-last {
+:root .fg-root .fg-pagination-icon.pagination-last {
   background: url('mono/images/pagination-last.svg') no-repeat center;
 }
 
-:root .fg-root .pagination-load {
+:root .fg-root .fg-pagination-icon.pagination-load {
   background: url('mono/images/pagination-load.svg') no-repeat center;
 }

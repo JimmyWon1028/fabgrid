@@ -1,5 +1,10 @@
 :root .fui-accordion,
-:root .fui-accordion * {
+:root .fui-accordion :where(
+  .fui-accordion-panel,
+  .fui-accordion-header,
+  .fui-accordion-body,
+  .fui-accordion-toggle
+) {
   box-sizing: border-box;
 }
 
@@ -33,14 +38,14 @@
   flex: 1 1 0;
 }
 
-:root .fui-accordion .fui-accordion-header {
+:root .fui-accordion > :where(.fui-accordion-panel) > .fui-accordion-header {
   border-width: 0 0 1px;
   border-color: var(--fui-accordion-border);
   background: var(--fui-accordion-header-bg);
   cursor: pointer;
 }
 
-:root .fui-accordion-animated .fui-accordion-header {
+:root .fui-accordion-animated > :where(.fui-accordion-panel) > .fui-accordion-header {
   transition:
     background-color var(--fui-accordion-animation-duration) ease,
     color var(--fui-accordion-animation-duration) ease;
@@ -63,28 +68,28 @@
     cubic-bezier(0.2, 0, 0, 1);
 }
 
-:root .fui-accordion .fui-accordion-header:focus-visible {
+:root .fui-accordion > :where(.fui-accordion-panel) > .fui-accordion-header:focus-visible {
   z-index: 1;
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }
 
-:root .fui-accordion .fui-accordion-body {
+:root .fui-accordion > :where(.fui-accordion-panel) > .fui-accordion-body {
   border-width: 0 0 1px;
   border-color: var(--fui-accordion-border);
 }
 
-:root .fui-accordion .fui-accordion-panel-selected > .fui-accordion-header {
+:root .fui-accordion > .fui-accordion-panel-selected > .fui-accordion-header {
   background: var(--fui-accordion-selected-bg);
   color: var(--fui-accordion-selected-text);
 }
 
-:root .fui-accordion .fui-accordion-panel-last > .fui-accordion-header,
-:root .fui-accordion .fui-accordion-panel-last > .fui-accordion-body {
+:root .fui-accordion > .fui-accordion-panel-last > .fui-accordion-header,
+:root .fui-accordion > .fui-accordion-panel-last > .fui-accordion-body {
   border-bottom-color: transparent;
 }
 
-:root .fui-accordion .fui-accordion-panel-last.fui-accordion-panel-selected >
+:root .fui-accordion > .fui-accordion-panel-last.fui-accordion-panel-selected >
 .fui-accordion-header {
   border-bottom-color: var(--fui-accordion-border);
 }
@@ -112,7 +117,7 @@
   :root .fui-accordion.fui-accordion-animated > .fui-accordion-panel,
   :root .fui-accordion.fui-accordion-animated >
   .fui-accordion-panel.fui-panel-transitioning,
-  :root .fui-accordion-animated .fui-accordion-header {
+  :root .fui-accordion-animated > :where(.fui-accordion-panel) > .fui-accordion-header {
     transition: none;
   }
 }

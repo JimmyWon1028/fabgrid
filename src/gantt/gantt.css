@@ -1,5 +1,5 @@
 .fui-gantt,
-.fui-gantt * {
+.fui-gantt :where([class^="fui-gantt-"], [class*=" fui-gantt-"]) {
   box-sizing: border-box;
 }
 
@@ -380,13 +380,14 @@
   pointer-events: none;
 }
 
-.fui-gantt-dependencies path {
+.fui-gantt-dependencies > path,
+.fui-gantt-dependencies > defs > marker > path {
   fill: none;
   stroke: var(--fui-gantt-dependency);
   stroke-width: 1.25;
 }
 
-.fui-gantt-dependencies marker path {
+.fui-gantt-dependencies > defs > marker > path {
   fill: var(--fui-gantt-dependency);
   stroke: none;
 }

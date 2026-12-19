@@ -35,6 +35,7 @@ test('Button exposes the documented EasyUI-compatible defaults', function() {
   assert.equal(coreFabui.Button.defaults.selected, false);
   assert.equal(coreFabui.Button.defaults.group, null);
   assert.equal(coreFabui.Button.defaults.plain, false);
+  assert.equal(coreFabui.Button.defaults.customStyle, false);
   assert.equal(coreFabui.Button.defaults.text, '');
   assert.equal(coreFabui.Button.defaults.iconCls, null);
   assert.equal(coreFabui.Button.defaults.iconAlign, 'left');

@@ -2,6 +2,7 @@
 :root .fui-combobox-panel.fui-combogrid-panel {
   position: fixed;
   overflow: hidden;
+  overscroll-behavior: contain;
   border: 0;
 }
 

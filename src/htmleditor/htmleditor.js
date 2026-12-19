@@ -631,7 +631,14 @@ export function createHtmlEditorFactory(fabui) {
     if (this._codeView || this.options.disabled || this.options.readOnly) return false;
     this._restoreSelection();
     try {
-      document.execCommand(command, false, value == null ? null : value);
+      var applied = document.execCommand(command, false, value == null ? null : value);
+      if (applied && command === 'formatBlock') {
+        var selection = window.getSelection();
+        var anchor = selection && selection.anchorNode;
+        var element = anchor && (anchor.nodeType === 1 ? anchor : anchor.parentElement);
+        var block = element && element.closest('p, h1, h2, h3, h4, h5, h6, blockquote, pre');
+        if (block && this.editableElement.contains(block)) block.classList.add('fui-html-editor-block');
+      }
     } catch (error) {
       this._fire('Error', { command: command, error: error });
       return false;
@@ -852,7 +859,7 @@ export function createHtmlEditorFactory(fabui) {
   };
 
   HtmlEditor.prototype._insertTable = function(rows, columns) {
-    var markup = '<table><tbody>';
+    var markup = '<table class="fui-html-editor-table"><tbody>';
     var row;
     var column;
     for (row = 0; row < rows; row += 1) {
@@ -860,7 +867,7 @@ export function createHtmlEditorFactory(fabui) {
       for (column = 0; column < columns; column += 1) markup += '<td><br></td>';
       markup += '</tr>';
     }
-    markup += '</tbody></table><p><br></p>';
+    markup += '</tbody></table><p class="fui-html-editor-block"><br></p>';
     this._insertHtml(markup);
   };
 
@@ -1054,7 +1061,7 @@ export function createHtmlEditorFactory(fabui) {
           var reader = self._fileReader;
           if (!reader || self._destroyed || self._dialog !== dialog) return;
           self._fileReader = null;
-          markup = '<img src="' + escapeHtmlEditorText(reader.result) + '" alt="' +
+          markup = '<img class="fui-html-editor-image" src="' + escapeHtmlEditorText(reader.result) + '" alt="' +
             escapeHtmlEditorText(fields.alt.control.getValue()) + '">';
           self._insertHtml(markup);
           self._fire('ImageUpload', { file: file, dataUrl: reader.result });
@@ -1073,14 +1080,14 @@ export function createHtmlEditorFactory(fabui) {
       }
       url = safeHtmlEditorUrl(fields.url.control.getValue(), 'image');
       if (!url) return this._dialogError(fields.url.input);
-      markup = '<img src="' + escapeHtmlEditorText(url) + '" alt="' +
+      markup = '<img class="fui-html-editor-image" src="' + escapeHtmlEditorText(url) + '" alt="' +
         escapeHtmlEditorText(fields.alt.control.getValue()) + '">';
       this._insertHtml(markup);
       this._dialog.window.close();
     } else if (type === 'video') {
       markup = htmlEditorVideoMarkup(fields.url.control.getValue());
       if (!markup) return this._dialogError(fields.url.input);
-      this._insertHtml('<div class="fui-html-editor-media">' + markup + '</div><p><br></p>');
+      this._insertHtml('<div class="fui-html-editor-media">' + markup + '</div><p class="fui-html-editor-block"><br></p>');
       this._dialog.window.close();
     }
   };
@@ -1268,8 +1275,6 @@ export function createHtmlEditorFactory(fabui) {
     }
     this._fullscreen = enable;
     this.rootElement.classList.toggle('fui-html-editor-fullscreen', enable);
-    document.documentElement.classList.toggle('fui-html-editor-page-fullscreen', enable);
-    document.body.classList.toggle('fui-html-editor-page-fullscreen', enable);
     if (enable) activeFullscreenEditor = this;
     else if (activeFullscreenEditor === this) activeFullscreenEditor = null;
     if (this._actionControls.fullscreen) {

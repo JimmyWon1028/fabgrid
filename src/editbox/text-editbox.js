@@ -1,4 +1,11 @@
 import {
+  applyMask,
+  countMaskCharactersBeforeCaret,
+  extractMaskCharacters,
+  getMaskCaretPosition,
+  getMaskTokens
+} from '../grid/fabgrid-editor.js';
+import {
   normalizeEditorIconDescriptor,
   normalizeEditorIconDescriptors
 } from './editor-icons.js?v=20260718-editor-icons-v1';
@@ -28,11 +35,12 @@ export function createTextBoxFactory(editorDefinitions) {
     readonly: false,
     required: false,
     icons: [],
-    iconWidth: 18,
+    iconWidth: 26,
     buttonText: '',
     buttonIcon: '',
     buttonAlign: 'right',
     clearButton: false,
+    clearButtonVisible: true,
     onChange: null,
     onResize: null,
     onClickButton: null,
@@ -72,6 +80,57 @@ export function createTextBoxFactory(editorDefinitions) {
     return allowed.indexOf(value) >= 0 ? value : fallback;
   }
 
+  //2026.12.18 by codex, Keep the named input and its native validation without losing textarea line breaks.
+  function bindMultilineInput(source) {
+    var form = source.form;
+    var original = Object.getOwnPropertyDescriptor(source, 'value');
+    var native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    var value = source.value;
+    Object.defineProperty(source, 'value', {
+      configurable: true,
+      enumerable: native.enumerable,
+      get: function() { return value; },
+      set: function(next) {
+        native.set.call(source, next);
+        value = next == null ? '' : String(next);
+      }
+    });
+
+    //2026.12.18 by codex, FormData reads native values directly. Preserve repeated names and their submission order.
+    function serialize(event) {
+      var name = source.name;
+      var data = event.formData;
+      if (!name || source.form !== form || source.matches(':disabled') || !/[\r\n]/.test(value)) return;
+      var values = data.getAll(name);
+      if (!values.length) return;
+      if (values.length === 1) {
+        data.set(name, value);
+        return;
+      }
+      var index = 0;
+      for (var field of form.elements) {
+        if (field === source) break;
+        if (field.name !== name || field.matches(':disabled, button, fieldset, output, input[type=submit], input[type=button], input[type=reset]')) continue;
+        if ((field.type === 'checkbox' || field.type === 'radio') && !field.checked) continue;
+        if (field.tagName === 'SELECT') index += field.querySelectorAll('option:checked:not(:disabled)').length;
+        else if (field.type === 'file') index += Math.max(1, field.files.length);
+        else index++;
+      }
+      var entries = Array.from(data);
+      entries.forEach(function(entry) { data.delete(entry[0]); });
+      entries.forEach(function(entry) {
+        data.append(entry[0], entry[0] === name && index-- === 0 ? value : entry[1]);
+      });
+    }
+    if (form) form.addEventListener('formdata', serialize);
+    return function() {
+      if (form) form.removeEventListener('formdata', serialize);
+      if (original) Object.defineProperty(source, 'value', original);
+      else delete source.value;
+      source.value = value;
+    };
+  }
+
   function TextBox(element, options) {
     if (!(this instanceof TextBox)) {
       return new TextBox(element, options);
@@ -96,11 +155,19 @@ export function createTextBoxFactory(editorDefinitions) {
       this._options.value = this._initialValue;
     }
     this._build();
+    if (this._options.multiline && this._source.tagName === 'INPUT') {
+      this._releaseMultiline = bindMultilineInput(this._source);
+    }
     this._bind();
     this._source.__fabuiTextBox = this;
     this.setValue(this._options.value, true);
     this._applyState();
     this.resize(this._options.width, this._options.height, true);
+    //2026.12.19 by codex, Recheck wrapped lines when a hidden or percentage-sized memo changes size.
+    if (this._options.multiline && this._afterAddon.firstElementChild && typeof ResizeObserver === 'function') {
+      this._memoObserver = new ResizeObserver(this._updateMemoOverflow.bind(this));
+      this._memoObserver.observe(this._editor);
+    }
   }
 
   TextBox.prototype._readElementOptions = function() {
@@ -109,7 +176,7 @@ export function createTextBoxFactory(editorDefinitions) {
       prompt: source.getAttribute('placeholder') || '',
       type: source.getAttribute('type') || 'text',
       multiline: source.tagName === 'TEXTAREA',
-      editable: !source.hasAttribute('readonly'),
+      editable: true,
       disabled: source.disabled,
       readonly: source.readOnly,
       required: source.required,
@@ -150,7 +217,7 @@ export function createTextBoxFactory(editorDefinitions) {
       label.style.textAlign = normalizePosition(options.labelAlign, ['left', 'center', 'right'], 'left');
       label.style.width = cssSize(options.labelWidth, 80);
       label.addEventListener('click', function() {
-        editor.focus();
+        if (options.focusable !== false) editor.focus();
       });
     }
 
@@ -184,6 +251,7 @@ export function createTextBoxFactory(editorDefinitions) {
     var index;
     var descriptor;
     var icon;
+    var width;
     var addon;
     this._iconElements = [];
     this._beforeAddon.textContent = '';
@@ -191,9 +259,11 @@ export function createTextBoxFactory(editorDefinitions) {
 
     if (options.clearButton) {
       icons.push(normalizeEditorIconDescriptor({
-        iconCls: 'fui-textbox-clear-icon',
+        iconCls: 'fui-textbox-clear-icon icon-clear-combo',
         align: 'right',
+        width: 18,
         clear: true,
+        keepFocus: options.clearButton.keepFocus !== false,
         title: 'Clear'
       }));
     }
@@ -204,7 +274,9 @@ export function createTextBoxFactory(editorDefinitions) {
       icon = document.createElement('button');
       icon.type = 'button';
       icon.className = 'fui-textbox-icon' + (descriptor.iconCls ? ' ' + descriptor.iconCls : '');
-      icon.style.width = cssSize(descriptor.width || options.iconWidth, 18);
+      if (descriptor.overlay === true) icon.classList.add('fui-textbox-icon-overlay');
+      width = descriptor.width;
+      icon.style.width = cssSize(width == null || width === '' ? options.iconWidth : width, defaults.iconWidth);
       icon.setAttribute(
         'aria-label',
         descriptor.ariaLabel || 'TextBox icon ' + (index + 1)
@@ -236,13 +308,68 @@ export function createTextBoxFactory(editorDefinitions) {
     this._updateClearButton();
   };
 
+  //2026.12.16 by codex, Share time and date spinner markup without changing custom icon indexes.
+  TextBox.prototype._createSpinner = function(options, className) {
+    var addon;
+    var spinner;
+    var increaseButton;
+    var decreaseButton;
+    if (!options.spinner) return;
+    addon = options.spinner === 'left' ? this._beforeAddon : this._afterAddon;
+    spinner = document.createElement('span');
+    increaseButton = document.createElement('button');
+    decreaseButton = document.createElement('button');
+    spinner.className = 'fui-numberbox-spinner ' + className + ' fui-numberbox-spinner-' + options.spinner;
+    spinner.style.width = cssSize(options.iconWidth, 28);
+    spinner.style.flexBasis = cssSize(options.iconWidth, 28);
+    increaseButton.type = 'button';
+    increaseButton.className = 'fui-numberbox-spinner-button fui-numberbox-spinner-up';
+    increaseButton.title = options.increaseValueText;
+    increaseButton.setAttribute('aria-label', options.increaseValueText);
+    decreaseButton.type = 'button';
+    decreaseButton.className = 'fui-numberbox-spinner-button fui-numberbox-spinner-down';
+    decreaseButton.title = options.decreaseValueText;
+    decreaseButton.setAttribute('aria-label', options.decreaseValueText);
+    spinner.appendChild(increaseButton);
+    spinner.appendChild(decreaseButton);
+    if (options.spinner === 'left') addon.insertBefore(spinner, addon.firstChild);
+    else addon.appendChild(spinner);
+    return spinner;
+  };
+
   TextBox.prototype._bind = function() {
     var self = this;
-    this._onInput = function() {
+    this._onCompositionStart = function() {
+      self._composing = true;
+    };
+    this._onCompositionEnd = function() {
+      self._composing = false;
+      if (self._textMask || self._options.charcase) self._onInput();
+    };
+    this._onBeforeInput = function(event) {
+      if (self._textMask && !self._composing) self._prepareMaskedEdit(event);
+    };
+    this._onCopy = function(event) {
+      var editor = self._editor;
+      var mask = self._textMask;
+      if (!mask || !self._options.autoUnmask || !event.clipboardData || editor.selectionStart === editor.selectionEnd) return;
+      var raw = extractMaskCharacters(editor.value, mask);
+      var start = countMaskCharactersBeforeCaret(editor.value, mask, editor.selectionStart);
+      var end = countMaskCharactersBeforeCaret(editor.value, mask, editor.selectionEnd);
+      event.clipboardData.setData('text/plain', raw.slice(start, end));
+      event.preventDefault();
+    };
+    this._onInput = function(event) {
       var start = self._editor.selectionStart;
       var value = self._editor.value;
       var nextValue;
       var nextStart;
+      if ((self._composing || (event && event.isComposing)) && (self._options.charcase || self._textMask)) return;
+      if (self._textMask) {
+        self._formatMaskedInput();
+        self._commitEditorValue();
+        return;
+      }
       if (editorDefinition && typeof editorDefinition.sanitize === 'function') {
         nextValue = editorDefinition.sanitize(value, self._options);
         if (nextValue !== value) {
@@ -264,13 +391,19 @@ export function createTextBoxFactory(editorDefinitions) {
     this._onBlur = function() {
       self._shell.classList.remove('fui-textbox-focused');
     };
+    //2026.12.16 by codex, Leave the active field in place when the clear action opts out of focus.
+    this._onClearMouseDown = function(event) {
+      if (event.button === 0 && event.target.closest('.fui-textbox-clear-icon')) event.preventDefault();
+    };
     this._onAddonClick = function(event) {
       var target = event.target.closest('.fui-textbox-icon');
       var descriptor;
       var callback;
       var result;
-      if (!target || target.disabled || self._options.disabled || self._options.readonly) return;
+      if (!target || target.disabled || self._options.disabled) return;
       descriptor = target.__fabuiIcon || {};
+      if (descriptor.clear && target.classList.contains('fui-textbox-icon-hidden')) return;
+      if (self._options.readonly && (descriptor.clear || descriptor.allowWhenReadonly !== true)) return;
       event.data = assign({}, event.data || {}, {
         target: self._source,
         textbox: self,
@@ -278,8 +411,9 @@ export function createTextBoxFactory(editorDefinitions) {
         index: target.__fabuiIconIndex
       });
       if (descriptor.clear) {
-        self.clear();
-        self.focus();
+        if (self._onClearButton) self._onClearButton();
+        else self.clear();
+        if (descriptor.keepFocus !== false) self.focus();
       }
       callback = descriptor.onClick;
       if (typeof callback === 'function') {
@@ -301,22 +435,141 @@ export function createTextBoxFactory(editorDefinitions) {
         if (!self._destroyed) self.reset();
       }, 0);
     };
+    this._editor.addEventListener('compositionstart', this._onCompositionStart);
+    this._editor.addEventListener('compositionend', this._onCompositionEnd);
+    this._editor.addEventListener('beforeinput', this._onBeforeInput);
+    this._editor.addEventListener('copy', this._onCopy);
     this._editor.addEventListener('input', this._onInput);
     this._editor.addEventListener('focus', this._onFocus);
     this._editor.addEventListener('blur', this._onBlur);
     this._beforeAddon.addEventListener('click', this._onAddonClick);
     this._afterAddon.addEventListener('click', this._onAddonClick);
+    if (this._options.clearButton && this._options.clearButton.keepFocus === false) {
+      this._afterAddon.addEventListener('mousedown', this._onClearMouseDown);
+    }
     if (this._button) this._button.addEventListener('click', this._onButtonClick);
     if (this._source.form) this._source.form.addEventListener('reset', this._onFormReset);
   };
 
-  TextBox.prototype._commitEditorValue = function() {
+  //2026.12.16 by codex, Map selection endpoints by data character, independently of mask separators.
+  TextBox.prototype._preserveSelection = function(update, previous, next) {
+    var editor = this._editor;
+    var text = editor.value;
+    var start = editor.selectionStart;
+    var end = editor.selectionEnd;
+    var direction = editor.selectionDirection;
+    var left = editor.scrollLeft;
+    var top = editor.scrollTop;
+    function position(index) {
+      if (text === editor.value || (!previous && !next)) return index;
+      if (index === text.length) return editor.value.length;
+      if (previous && next && previous.replace(/[^9A*]/g, '.') === next.replace(/[^9A*]/g, '.')) return index;
+      var raw = countMaskCharactersBeforeCaret(text, previous || next, index);
+      return next ? getMaskCaretPosition(editor.value, next, raw) : raw;
+    }
+    update();
+    if (start != null && editor.setSelectionRange) {
+      editor.setSelectionRange(position(start), position(end), direction);
+      editor.scrollLeft = left;
+      editor.scrollTop = top;
+    }
+  };
+
+  TextBox.prototype.setMask = function(mask, autoUnmask) {
+    var self = this;
+    var previous = this._textMask;
+    var current = this.getText();
+    var raw = previous ? extractMaskCharacters(current, previous) : current;
+    var next = mask == null ? null : String(mask);
+    var value = next ? raw : this.getValue();
+    if (this._composing) throw new RangeError('Finish composing before changing the mask.');
+    if (next !== null) {
+      var data = extractMaskCharacters(raw, next);
+      var formatted = applyMask(data, next);
+      var dateMask = /^9999[/-]99([/-]99)?$/.test(next);
+      var compatible = raw === data || raw === formatted ||
+        (dateMask && raw.replace(/-/g, '/') === formatted.replace(/-/g, '/'));
+      if (!getMaskTokens(next).length || !compatible) {
+        throw new RangeError('The mask cannot represent the current text.');
+      }
+    }
+    this._preserveSelection(function() {
+      self._textMask = next;
+      self._options.mask = next;
+      if (autoUnmask !== undefined) self._options.autoUnmask = autoUnmask === true;
+      self.setValue(value, true);
+    }, previous, next);
+    return this;
+  };
+
+  TextBox.prototype._prepareMaskedEdit = function(event) {
+    var editor = this._editor;
+    var start = editor.selectionStart;
+    var end = editor.selectionEnd;
+    var mask = this._textMask;
+    var text = editor.value;
+    if (start == null || editor.readOnly || editor.disabled) return;
+    var first = countMaskCharactersBeforeCaret(text, mask, start);
+    var last = countMaskCharactersBeforeCaret(text, mask, end);
+    var raw = extractMaskCharacters(text, mask);
+    //2026.12.16 by codex, Let native deletion remove a data character even next to a literal.
+    if (start === end && event.inputType === 'deleteContentBackward' && first) {
+      editor.setSelectionRange(getMaskCaretPosition(text, mask, first) - 1, end);
+    } else if (start === end && event.inputType === 'deleteContentForward' && last < raw.length) {
+      editor.setSelectionRange(start, getMaskCaretPosition(text, mask, last + 1));
+    } else if (event.data && end < text.length && event.inputType.indexOf('insert') === 0) {
+      var capacity = getMaskTokens(mask).length;
+      var inserted = extractMaskCharacters(raw.slice(0, first) + event.data, mask).length - first;
+      if (raw.length + inserted - (last - first) > capacity) event.preventDefault();
+    }
+  };
+
+  TextBox.prototype._formatMaskedInput = function() {
+    var editor = this._editor;
+    var mask = this._textMask;
+    var text = editorDefinition.sanitize(editor.value, this._options);
+    var formatted = applyMask(text, mask);
+    if (formatted === editor.value) return;
+    var index = countMaskCharactersBeforeCaret(text, mask, editor.selectionStart);
+    var caret = getMaskCaretPosition(formatted, mask, index);
+    if (editor.selectionStart === text.length) caret = formatted.length;
+    editor.value = formatted;
+    if (editor.setSelectionRange) editor.setSelectionRange(caret, caret);
+  };
+
+  TextBox.prototype._syncMaskValidity = function(raw) {
+    var mask = this._textMask;
+    var invalid = mask && raw && raw.length !== getMaskTokens(mask).length;
+    if (mask && raw && !invalid) {
+      if (/^9999[/-]99([/-]99)?$/.test(mask)) invalid = !editorDefinitions.date.parse(raw, this._options);
+      if (/^99:99(:99)?$/.test(mask)) invalid = !editorDefinitions.time.parse(raw, this._options);
+    }
+    var message = invalid ? mask : '';
+    var previous = this._maskError;
+    if (!message && !previous) return;
+    [this._source, this._editor].forEach(function(field) {
+      if (!field.validity.customError || (previous && (!field.willValidate || field.validationMessage === previous))) {
+        field.setCustomValidity(message);
+      }
+    });
+    this._maskError = message;
+  };
+
+  TextBox.prototype._commitEditorValue = function(silent, value) {
     var oldValue = this._source.value;
-    var newValue = this._editor.value;
+    var newValue = value === undefined ? this._editor.value : value;
+    if (this._textMask) {
+      var raw = extractMaskCharacters(newValue, this._textMask);
+      this._syncMaskValidity(raw);
+      if (this._options.autoUnmask) newValue = raw;
+    } else if (this._maskError) {
+      this._syncMaskValidity('');
+    }
     this._source.value = newValue;
     this._options.value = newValue;
     this._updateClearButton();
-    if (newValue !== oldValue) {
+    if (this._options.multiline) this._updateMemoOverflow();
+    if (!silent && newValue !== oldValue) {
       this._invoke('onChange', newValue, oldValue);
       this._emit('change', { value: newValue, oldValue: oldValue });
     }
@@ -338,18 +591,36 @@ export function createTextBoxFactory(editorDefinitions) {
     this._field.classList.toggle('fui-textbox-readonly', readonly);
     if (this._label) this._label.classList.toggle('fui-textbox-label-disabled', disabled);
     this._iconElements.forEach(function(icon) {
-      icon.classList.toggle('fui-textbox-icon-readonly', readonly);
+      var descriptor = icon.__fabuiIcon;
+      var locked = readonly && (descriptor.clear || descriptor.allowWhenReadonly !== true);
+      icon.classList.toggle('fui-textbox-icon-readonly', locked);
+      //2026.12.16 by codex, Restore per-icon disabled state when the field is unlocked.
+      if (disabled || locked) {
+        if (icon.__fabuiWasDisabled == null) icon.__fabuiWasDisabled = icon.disabled;
+        icon.disabled = true;
+      } else if (icon.__fabuiWasDisabled != null) {
+        icon.disabled = icon.__fabuiWasDisabled;
+        delete icon.__fabuiWasDisabled;
+      }
     });
     if (this._button) this._button.disabled = disabled;
+    this._updateClearButton();
   };
 
   TextBox.prototype._updateClearButton = function() {
-    var hasValue = Boolean(this._editor && this._editor.value);
+    var hasValue = this._options.clearButtonVisible !== false &&
+      !this._options.disabled && !this._options.readonly && Boolean(this._editor && this._editor.value);
     this._iconElements.forEach(function(icon) {
       if (icon.__fabuiIcon && icon.__fabuiIcon.clear) {
         icon.classList.toggle('fui-textbox-icon-hidden', !hasValue);
       }
     });
+  };
+
+  TextBox.prototype.setClearButtonVisible = function(visible) {
+    this._options.clearButtonVisible = visible !== false;
+    this._updateClearButton();
+    return this;
   };
 
   TextBox.prototype._invoke = function(name) {
@@ -396,16 +667,10 @@ export function createTextBoxFactory(editorDefinitions) {
   };
 
   TextBox.prototype.setValue = function(value, silent) {
-    var oldValue = this._source.value;
     var newValue = editorDefinition && typeof editorDefinition.normalize === 'function' ? editorDefinition.normalize(value, this._options) : (value == null ? '' : String(value));
+    if (this._textMask) newValue = applyMask(newValue, this._textMask);
     this._editor.value = newValue;
-    this._source.value = newValue;
-    this._options.value = newValue;
-    this._updateClearButton();
-    if (!silent && newValue !== oldValue) {
-      this._invoke('onChange', newValue, oldValue);
-      this._emit('change', { value: newValue, oldValue: oldValue });
-    }
+    this._commitEditorValue(silent, this._options.multiline ? this._editor.value : newValue);
     return this;
   };
 
@@ -423,7 +688,7 @@ export function createTextBoxFactory(editorDefinitions) {
   };
 
   TextBox.prototype.focus = function() {
-    this._editor.focus();
+    if (this._options.focusable !== false) this._editor.focus();
     return this;
   };
 
@@ -451,12 +716,32 @@ export function createTextBoxFactory(editorDefinitions) {
     return this;
   };
 
+  //2026.12.19 by codex, Keep overlay actions clear of the native scrollbar without changing line wrapping.
+  TextBox.prototype._updateMemoOverflow = function() {
+    var addon = this._afterAddon;
+    if (this._destroyed || !addon.firstElementChild) return;
+    var editor = this._editor;
+    var gutter = editor.offsetWidth - editor.clientWidth;
+    addon.style.right = gutter && getComputedStyle(addon).position === 'absolute'
+      ? 'calc(' + gutter + 'px + var(--fui-textbox-end-gap))' : '';
+  };
+
   TextBox.prototype.resize = function(width, height, silent) {
     this._options.width = width == null ? this._options.width : width;
     this._options.height = height == null ? this._options.height : height;
-    this._shell.style.width = cssSize(this._options.width, 200);
+    //2026.12.18 by codex, Resolve percentages once against the field's parent, not its shrink-to-fit contents.
+    var size = cssSize(this._options.width, 200);
+    var percent = /^\s*\+?(?:\d+(?:\.\d+)?|\.\d+)%\s*$/.test(size);
+    if (percent || this._field.classList.contains('fui-textbox-percent')) {
+      this._field.classList.toggle('fui-textbox-percent', percent);
+      this._field.style.width = percent ? size : '';
+      //2026.12.18 by codex, Use native character capacity for intrinsic sizing without measuring a live table.
+      this._field.style.containIntrinsicInlineSize = percent ? (this._editor.size || this._editor.cols) + 'ch' : '';
+    }
+    this._shell.style.width = percent ? '100%' : size;
     this._shell.style.height = cssSize(this._options.height, 30);
     this._field.classList.toggle('fui-textbox-label-top-field', this._options.labelPosition === 'top');
+    if (this._options.multiline) this._updateMemoOverflow();
     if (!silent) {
       this._invoke('onResize', this._options.width, this._options.height);
       this._emit('resize', { width: this._options.width, height: this._options.height });
@@ -484,13 +769,21 @@ export function createTextBoxFactory(editorDefinitions) {
     var parent;
     if (this._destroyed) return;
     this._destroyed = true;
+    if (this._memoObserver) this._memoObserver.disconnect();
+    if (this._maskError) this._syncMaskValidity('');
+    this._editor.removeEventListener('compositionstart', this._onCompositionStart);
+    this._editor.removeEventListener('compositionend', this._onCompositionEnd);
+    this._editor.removeEventListener('beforeinput', this._onBeforeInput);
+    this._editor.removeEventListener('copy', this._onCopy);
     this._editor.removeEventListener('input', this._onInput);
     this._editor.removeEventListener('focus', this._onFocus);
     this._editor.removeEventListener('blur', this._onBlur);
     this._beforeAddon.removeEventListener('click', this._onAddonClick);
     this._afterAddon.removeEventListener('click', this._onAddonClick);
+    this._afterAddon.removeEventListener('mousedown', this._onClearMouseDown);
     if (this._button) this._button.removeEventListener('click', this._onButtonClick);
     if (this._source.form) this._source.form.removeEventListener('reset', this._onFormReset);
+    if (this._releaseMultiline) this._releaseMultiline();
     parent = this._field.parentNode;
     this._source.style.display = this._originalDisplay;
     this._source.removeAttribute('aria-hidden');

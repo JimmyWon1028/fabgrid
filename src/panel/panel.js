@@ -192,6 +192,14 @@ export function createPanelFactory(Control, registerControl, unregisterControl) 
     }
     this.hostElement.removeAttribute('title');
     this.hostElement.style.display = '';
+    var padding = this.options.bodyPadding;
+    if (typeof padding === 'number' && isFinite(padding)) padding = padding + 'px';
+    if (typeof padding === 'string' && padding.trim()) {
+      //2026.12.16 by codex, Let explicit inline shorthands and individual sides win over the body default.
+      var declaration = document.createElement('div').style;
+      declaration.padding = padding;
+      if (declaration.padding) this.hostElement.style.cssText = declaration.cssText + this.hostElement.style.cssText;
+    }
     this.panelElement = panel;
     this.headerElement = header;
     this.iconElement = icon;
@@ -676,15 +684,16 @@ export function createPanelFactory(Control, registerControl, unregisterControl) 
         height: this.panelElement.offsetHeight
       });
     }
-    this.doLayout();
+    this.doLayout(true);
     return this;
   };
 
-  FabPanel.prototype.doLayout = function() {
+  FabPanel.prototype.doLayout = function(resizing) {
     var self = this;
     Array.prototype.forEach.call(this.hostElement.querySelectorAll('*'), function(element) {
       var control = Control.getControl ? Control.getControl(element) : null;
-      if (!control || control === self) return;
+      //2026.12.16 by codex, A nested Panel refresh reloads its URL. Its descendants are already visited here.
+      if (!control || control === self || (resizing && control instanceof FabPanel)) return;
       if (typeof control.refresh === 'function') control.refresh();
       else if (typeof control.resize === 'function') control.resize();
     });
@@ -812,6 +821,7 @@ export function createPanelFactory(Control, registerControl, unregisterControl) 
     cls: '',
     headerCls: '',
     bodyCls: '',
+    bodyPadding: null,
     style: null,
     fit: false,
     border: true,
